@@ -1,0 +1,256 @@
+---
+title: "suggest_color_palettes"
+description: "Generate cohesive color palette proposals scored by use case, mood, and brand keywords. Returns semantic token sets ready for use with manage_tokens."
+keywords: ["suggest_color_palettes", "color palette", "design tokens", "brand colors", "theme", "color system"]
+---
+
+`suggest_color_palettes` selects and scores color palettes from a built-in library of 8 curated themes. Each palette is evaluated against your `use_case`, `mood`, and `brand_keywords` and the top `count` matches are returned as semantic token sets.
+
+## Parameters
+
+<ParamField body="use_case" type="string" required>
+  Description of the application type, e.g. `"SaaS dashboard"`, `"marketing site"`, `"health app"`. The tool matches this against palette use-case tags.
+</ParamField>
+
+<ParamField body="mood" type="string">
+  Desired emotional quality of the palette. Examples: `"calm"`, `"bold"`, `"minimal"`, `"professional"`, `"premium"`, `"warm"`, `"focused"`. When set, matching palettes receive a +3 score bonus.
+</ParamField>
+
+<ParamField body="brand_keywords" type="array">
+  List of brand-specific keywords to further refine palette scoring. Each keyword is matched against palette use-case tags; each match adds +1 to the score.
+</ParamField>
+
+<ParamField body="count" type="integer">
+  Number of palette suggestions to return. Defaults to `3`.
+</ParamField>
+
+## Scoring algorithm
+
+For each of the 8 built-in palettes, a relevance score is computed:
+
+1. **Mood match** (+3): the palette's `mood` field contains the requested `mood`.
+2. **Use case match** (+2 per tag): any palette use-case tag contains a word from `use_case`, or vice versa.
+3. **Brand keyword match** (+1 per keyword-tag pair): any palette use-case tag overlaps with a brand keyword.
+
+Palettes are sorted descending by score. The top `count` palettes are returned. If no palette scores above 0, the first `count` palettes in the library are returned.
+
+## Built-in palettes
+
+<AccordionGroup>
+  <Accordion title="Fintech Calm Blue">
+    Professional and trustworthy deep blue palette for financial applications.
+
+    **Mood:** `serious` | **Tags:** `saas`, `dashboard`, `finance`, `banking`, `professional`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#0b1220` |
+    | `surface` | `#020617` |
+    | `primary` | `#22d3ee` |
+    | `primary-soft` | `#0f172a` |
+    | `accent` | `#facc15` |
+    | `text` | `#e2e8f0` |
+    | `muted` | `#475569` |
+  </Accordion>
+  <Accordion title="SaaS Indigo">
+    Modern indigo palette for SaaS dashboards and productivity tools.
+
+    **Mood:** `professional` | **Tags:** `saas`, `dashboard`, `productivity`, `app`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#ffffff` |
+    | `surface` | `#f8fafc` |
+    | `primary` | `#6366f1` |
+    | `primary-soft` | `#eef2ff` |
+    | `accent` | `#f59e0b` |
+    | `text` | `#1e293b` |
+    | `muted` | `#64748b` |
+  </Accordion>
+  <Accordion title="Marketing Vibrant">
+    Bold and energetic palette for marketing sites and landing pages.
+
+    **Mood:** `bold` | **Tags:** `marketing`, `landing`, `startup`, `bold`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#fafafa` |
+    | `surface` | `#f4f4f5` |
+    | `primary` | `#ef4444` |
+    | `primary-soft` | `#fef2f2` |
+    | `accent` | `#8b5cf6` |
+    | `text` | `#18181b` |
+    | `muted` | `#71717a` |
+  </Accordion>
+  <Accordion title="Minimal Light">
+    Clean and minimal light palette for content-focused applications.
+
+    **Mood:** `minimal` | **Tags:** `blog`, `content`, `minimal`, `clean`, `editorial`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#ffffff` |
+    | `surface` | `#f9fafb` |
+    | `primary` | `#111827` |
+    | `primary-soft` | `#f3f4f6` |
+    | `accent` | `#3b82f6` |
+    | `text` | `#111827` |
+    | `muted` | `#9ca3af` |
+  </Accordion>
+  <Accordion title="Dark Premium">
+    Elegant dark mode palette for premium products and tools.
+
+    **Mood:** `premium` | **Tags:** `dark`, `premium`, `tool`, `developer`, `ide`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#09090b` |
+    | `surface` | `#18181b` |
+    | `primary` | `#a78bfa` |
+    | `primary-soft` | `#1c1c27` |
+    | `accent` | `#34d399` |
+    | `text` | `#fafafa` |
+    | `muted` | `#71717a` |
+  </Accordion>
+  <Accordion title="E-commerce Warm">
+    Warm and inviting palette for e-commerce and retail applications.
+
+    **Mood:** `warm` | **Tags:** `ecommerce`, `retail`, `shop`, `marketplace`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#fffbf5` |
+    | `surface` | `#fef3c7` |
+    | `primary` | `#d97706` |
+    | `primary-soft` | `#fef9ee` |
+    | `accent` | `#dc2626` |
+    | `text` | `#292524` |
+    | `muted` | `#78716c` |
+  </Accordion>
+  <Accordion title="Health & Wellness">
+    Calming green palette for health, wellness, and nature-focused apps.
+
+    **Mood:** `calm` | **Tags:** `health`, `wellness`, `nature`, `fitness`, `medical`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#f0fdf4` |
+    | `surface` | `#dcfce7` |
+    | `primary` | `#16a34a` |
+    | `primary-soft` | `#f0fdf4` |
+    | `accent` | `#0891b2` |
+    | `text` | `#14532d` |
+    | `muted` | `#6b7280` |
+  </Accordion>
+  <Accordion title="Developer Tools">
+    High contrast dark palette optimized for developer tools and coding interfaces.
+
+    **Mood:** `focused` | **Tags:** `developer`, `tool`, `coding`, `technical`, `api`
+
+    | Token | Value |
+    |-------|-------|
+    | `background` | `#1a1b26` |
+    | `surface` | `#24283b` |
+    | `primary` | `#7aa2f7` |
+    | `primary-soft` | `#2d3f6c` |
+    | `accent` | `#9ece6a` |
+    | `text` | `#c0caf5` |
+    | `muted` | `#565f89` |
+  </Accordion>
+</AccordionGroup>
+
+## Response
+
+<ResponseField name="palettes" type="array">
+  Ordered list of palette suggestions, highest-scoring first.
+
+  <Expandable title="palette fields">
+    <ResponseField name="name" type="string">
+      Palette name, e.g. `"SaaS Indigo"`.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Human-readable description. When `mood` is provided, the description appends `"Optimized for {mood} mood."`.
+    </ResponseField>
+    <ResponseField name="tokens" type="object">
+      Seven semantic color tokens: `background`, `surface`, `primary`, `primary-soft`, `accent`, `text`, `muted`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Example
+
+### JSON-RPC request
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "suggest_color_palettes",
+    "arguments": {
+      "use_case": "SaaS dashboard",
+      "mood": "professional",
+      "brand_keywords": ["indigo", "productivity"],
+      "count": 2
+    }
+  }
+}
+```
+
+### Response
+
+```json
+{
+  "palettes": [
+    {
+      "name": "SaaS Indigo",
+      "description": "Modern indigo palette for SaaS dashboards and productivity tools. Optimized for professional mood.",
+      "tokens": {
+        "background": "#ffffff",
+        "surface": "#f8fafc",
+        "primary": "#6366f1",
+        "primary-soft": "#eef2ff",
+        "accent": "#f59e0b",
+        "text": "#1e293b",
+        "muted": "#64748b"
+      }
+    },
+    {
+      "name": "Fintech Calm Blue",
+      "description": "Professional and trustworthy deep blue palette for financial applications. Optimized for professional mood.",
+      "tokens": {
+        "background": "#0b1220",
+        "surface": "#020617",
+        "primary": "#22d3ee",
+        "primary-soft": "#0f172a",
+        "accent": "#facc15",
+        "text": "#e2e8f0",
+        "muted": "#475569"
+      }
+    }
+  ]
+}
+```
+
+<Tip>
+  Once you choose a palette, pass its `tokens` object to `manage_tokens` with `mode: "apply-update"` to persist the token values to the database. All subsequent `suggest_layout` calls will have access to these tokens through the stored token profile.
+
+  ```json
+  {
+    "name": "manage_tokens",
+    "arguments": {
+      "mode": "apply-update",
+      "css_mode": "tailwind-v4",
+      "scope": "colors",
+      "proposal": {
+        "--color-background": "#ffffff",
+        "--color-surface": "#f8fafc",
+        "--color-primary": "#6366f1",
+        "--color-text": "#1e293b",
+        "--color-muted": "#64748b"
+      }
+    }
+  }
+  ```
+</Tip>

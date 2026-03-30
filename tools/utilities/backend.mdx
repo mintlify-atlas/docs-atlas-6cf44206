@@ -1,0 +1,315 @@
+---
+title: "Backend Utilities"
+description: "5 stateless tools for SQL formatting, connection string management, log parsing, .env validation, and message queue payload building."
+---
+
+All tools are stateless — no database writes, no broker connections.
+
+<AccordionGroup>
+
+<Accordion title="backend_sql_format — Format and lint SQL">
+
+Format and lint a SQL statement with configurable indentation, keyword casing, and dialect-aware warnings.
+
+**Parameters**
+
+<ParamField body="sql" type="string" required>
+  SQL statement to format.
+</ParamField>
+
+<ParamField body="dialect" type="string">
+  `postgresql` | `mysql` | `sqlite` | `generic`. Default: `generic`.
+</ParamField>
+
+<ParamField body="indent" type="string">
+  Indentation string. Default: two spaces.
+</ParamField>
+
+<ParamField body="uppercase_keywords" type="boolean">
+  Uppercase SQL keywords. Default: `true`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">Formatted SQL string.</ResponseField>
+<ResponseField name="warnings" type="array">Array of lint warning strings.</ResponseField>
+
+**Lint warnings triggered:**
+- `SELECT *` — warns to select specific columns
+- `UPDATE` without `WHERE` — warns all rows will be affected
+- `DELETE` without `WHERE` — warns all rows will be deleted
+- Comma-separated tables without explicit `JOIN` (Cartesian join)
+
+**Example**
+
+```json
+{
+  "sql": "select * from users where id = 1",
+  "dialect": "postgresql",
+  "uppercase_keywords": true
+}
+```
+
+```json
+{
+  "result": "SELECT *\n  FROM users\n  WHERE id = 1",
+  "warnings": ["SELECT * detected: consider selecting specific columns"]
+}
+```
+
+</Accordion>
+
+<Accordion title="backend_conn_string — Build or parse DB connection strings">
+
+Build or parse a database connection string (DSN) for PostgreSQL, MySQL, MongoDB, or Redis.
+
+**Parameters**
+
+<ParamField body="operation" type="string" required>
+  `build` | `parse`.
+</ParamField>
+
+<ParamField body="db_type" type="string" required>
+  `postgresql` | `mysql` | `mongodb` | `redis`.
+</ParamField>
+
+<ParamField body="connection_string" type="string">
+  Connection string to parse. Required for `parse` operation.
+</ParamField>
+
+<ParamField body="host" type="string">
+  Database host. Default: `localhost`.
+</ParamField>
+
+<ParamField body="port" type="integer">
+  Database port. Defaults to the standard port for the chosen `db_type`.
+</ParamField>
+
+<ParamField body="database" type="string">
+  Database name.
+</ParamField>
+
+<ParamField body="username" type="string">
+  Username.
+</ParamField>
+
+<ParamField body="password" type="string">
+  Password.
+</ParamField>
+
+<ParamField body="options" type="object">
+  Extra key/value connection parameters (e.g. `{ "sslmode": "require" }`).
+</ParamField>
+
+**Default ports:** PostgreSQL `5432`, MySQL `3306`, MongoDB `27017`, Redis `6379`.
+
+**Connection string formats**
+
+| DB Type | Format |
+|---------|--------|
+| PostgreSQL | `postgresql://user:pass@host:port/dbname?key=val` |
+| MySQL | `user:pass@tcp(host:port)/dbname?key=val` |
+| MongoDB | `mongodb://user:pass@host:port/dbname` |
+| Redis | `redis://:password@host:port/db` |
+
+**Response (build)**
+
+<ResponseField name="connection_string" type="string">Built DSN.</ResponseField>
+
+**Response (parse)**
+
+<ResponseField name="host" type="string">Extracted host.</ResponseField>
+<ResponseField name="port" type="integer">Extracted port.</ResponseField>
+<ResponseField name="database" type="string">Extracted database name.</ResponseField>
+<ResponseField name="username" type="string">Extracted username.</ResponseField>
+<ResponseField name="options" type="object">Extracted query parameters.</ResponseField>
+
+**Example**
+
+```json
+{
+  "operation": "build",
+  "db_type": "postgresql",
+  "host": "localhost",
+  "port": 5432,
+  "database": "mydb",
+  "username": "admin",
+  "password": "secret",
+  "options": { "sslmode": "require" }
+}
+```
+
+```json
+{
+  "connection_string": "postgresql://admin:secret@localhost:5432/mydb?sslmode=require"
+}
+```
+
+</Accordion>
+
+<Accordion title="backend_log_parse — Parse and filter structured logs">
+
+Parse multiline log content in JSON, NDJSON, Apache Combined, or Nginx error format. Filter entries by field values and time range.
+
+**Parameters**
+
+<ParamField body="log" type="string" required>
+  Multiline log content as a string.
+</ParamField>
+
+<ParamField body="format" type="string">
+  `json` | `ndjson` | `apache` | `nginx` | `auto`. Default: `auto`.
+</ParamField>
+
+<ParamField body="filter" type="object">
+  Key/value pairs to filter entries by, e.g. `{ "level": "error" }`.
+</ParamField>
+
+<ParamField body="start_time" type="string">
+  ISO 8601 start time for time-range filtering.
+</ParamField>
+
+<ParamField body="end_time" type="string">
+  ISO 8601 end time for time-range filtering.
+</ParamField>
+
+<ParamField body="limit" type="integer">
+  Maximum number of entries to return. Default: `100`.
+</ParamField>
+
+**Auto-detection logic:** First non-empty line determines the format — starts with `{` → `ndjson`, matches Apache pattern → `apache`, matches Nginx pattern → `nginx`, otherwise → `text` (returns raw lines).
+
+**Time extraction:** Looks for fields: `time`, `timestamp`, `@timestamp`, `time_local`, `datetime`, `date`.
+
+**Response**
+
+<ResponseField name="entries" type="array">Array of parsed log entry objects.</ResponseField>
+<ResponseField name="total" type="integer">Total number of entries in input.</ResponseField>
+<ResponseField name="matched" type="integer">Number of entries matching the filter.</ResponseField>
+<ResponseField name="format_detected" type="string">Format that was auto-detected.</ResponseField>
+
+</Accordion>
+
+<Accordion title="backend_env_inspect — Validate .env files">
+
+Validate a `.env` file against a schema, or generate a `.env.example` template from it.
+
+**Parameters**
+
+<ParamField body="env_content" type="string" required>
+  Contents of the `.env` file as a string.
+</ParamField>
+
+<ParamField body="schema" type="string">
+  JSON object mapping keys to `{ required, description, pattern }`. Optional.
+</ParamField>
+
+<ParamField body="operation" type="string">
+  `validate` | `generate_example`. Default: `validate`.
+</ParamField>
+
+**Schema format**
+
+```json
+{
+  "DB_HOST": { "required": true, "description": "Database host" },
+  "DB_PORT": { "required": true, "description": "Port number", "pattern": "^[0-9]+$" },
+  "API_KEY": { "required": true, "description": "API authentication key" },
+  "DEBUG":   { "required": false, "description": "Enable debug mode" }
+}
+```
+
+**.env parsing rules:** `#` lines are comments, empty lines are skipped, single/double-quoted values are stripped, trailing `\` supports multiline values.
+
+**Response (validate)**
+
+<ResponseField name="valid" type="boolean">Whether the .env file is valid against the schema.</ResponseField>
+<ResponseField name="missing_required" type="array">Required keys missing from the file.</ResponseField>
+<ResponseField name="unknown_keys" type="array">Keys present in the file but not in the schema.</ResponseField>
+<ResponseField name="invalid_format" type="array">Keys whose values don't match the `pattern` regex.</ResponseField>
+
+**Response (generate_example)**
+
+<ResponseField name="example" type="string">Generated `.env.example` file content.</ResponseField>
+
+</Accordion>
+
+<Accordion title="backend_mq_payload — Build message queue payloads">
+
+Build and serialize a message queue payload envelope for Kafka, RabbitMQ, or SQS. Pure serialization — no actual broker connections are made.
+
+**Parameters**
+
+<ParamField body="broker" type="string" required>
+  `kafka` | `rabbitmq` | `sqs`.
+</ParamField>
+
+<ParamField body="operation" type="string">
+  `build` | `serialize` | `format`. Default: `build`.
+</ParamField>
+
+<ParamField body="topic" type="string">
+  Kafka topic / RabbitMQ routing key / SQS queue name or URL.
+</ParamField>
+
+<ParamField body="payload" type="string">
+  JSON body of the message.
+</ParamField>
+
+<ParamField body="headers" type="object">
+  Message headers as key/value pairs.
+</ParamField>
+
+<ParamField body="options" type="object">
+  Broker-specific options (see below).
+</ParamField>
+
+**Broker-specific options**
+
+<Tabs>
+  <Tab title="Kafka">
+    | Option | Type | Default | Description |
+    |--------|------|---------|-------------|
+    | `key` | string | `""` | Message key for partitioning |
+    | `partition` | int | `0` | Target partition |
+  </Tab>
+  <Tab title="RabbitMQ">
+    | Option | Type | Default | Description |
+    |--------|------|---------|-------------|
+    | `exchange` | string | `""` | Exchange name |
+    | `content_type` | string | `application/json` | Content-Type property |
+    | `delivery_mode` | int | `2` | 1 = transient, 2 = persistent |
+    | `correlation_id` | string | — | Correlation ID |
+    | `reply_to` | string | — | Reply-to queue |
+    | `priority` | int | — | Message priority |
+  </Tab>
+  <Tab title="SQS">
+    | Option | Type | Default | Description |
+    |--------|------|---------|-------------|
+    | `queue_url` | string | (topic) | Full SQS queue URL |
+    | `message_group_id` | string | — | For FIFO queues |
+    | `message_deduplication_id` | string | — | For FIFO deduplication |
+  </Tab>
+</Tabs>
+
+**Response**
+
+<ResponseField name="envelope" type="object">Broker-specific message envelope.</ResponseField>
+<ResponseField name="serialized" type="string">JSON-serialized envelope string.</ResponseField>
+<ResponseField name="broker" type="string">Broker type used.</ResponseField>
+
+**Example (Kafka)**
+
+```json
+{
+  "broker": "kafka",
+  "topic": "user-events",
+  "payload": "{\"event\": \"user.created\", \"user_id\": 42}",
+  "headers": { "content-type": "application/json" },
+  "options": { "key": "user-42", "partition": 0 }
+}
+```
+
+</Accordion>
+
+</AccordionGroup>

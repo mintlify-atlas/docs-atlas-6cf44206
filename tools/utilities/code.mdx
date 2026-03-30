@@ -1,0 +1,202 @@
+---
+title: "Code Utilities"
+description: "3 stateless tools for code formatting, complexity metrics, and template rendering. No external formatters required."
+---
+
+All tools are stateless and use only the Go standard library — no Prettier, no external formatters.
+
+<AccordionGroup>
+
+<Accordion title="code_format — Format source code">
+
+Format source code for a given language. Uses `go/format` for Go, re-indent logic for JSON/TypeScript/HTML/CSS.
+
+**Supported languages:** `go`, `typescript` (also accepts `javascript`), `json`, `html`, `css`.
+
+**Parameters**
+
+<ParamField body="code" type="string" required>
+  Source code to format.
+</ParamField>
+
+<ParamField body="language" type="string" required>
+  `go` | `typescript` | `json` | `html` | `css`.
+</ParamField>
+
+<ParamField body="indent_size" type="integer">
+  Indent size in spaces. Default: `2`. Ignored for Go (always tab-indented per gofmt).
+</ParamField>
+
+<ParamField body="use_tabs" type="boolean">
+  Use tabs instead of spaces. Default: `false`. Go always uses tabs regardless.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">Formatted source code.</ResponseField>
+<ResponseField name="language" type="string">Normalized language identifier.</ResponseField>
+<ResponseField name="changed" type="boolean">`true` if the output differs from the input.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Format Go
+{
+  "code": "package main\nimport \"fmt\"\nfunc main(){fmt.Println(\"hello\")}",
+  "language": "go"
+}
+```
+
+```json Format JSON (4-space indent)
+{
+  "code": "{\"a\":1,\"b\":[1,2]}",
+  "language": "json",
+  "indent_size": 4
+}
+```
+
+```json Re-indent TypeScript
+{
+  "code": "function hello() {\n    const x = 1;\n    return x;\n}",
+  "language": "typescript",
+  "indent_size": 2
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="code_metrics — Compute code quality metrics">
+
+Report lines of code, cyclomatic complexity estimate, and function count for Go, TypeScript, Python, or generic source.
+
+For Go, function and complexity counts use `go/ast` when the source is valid Go; otherwise falls back to regex.
+
+**Parameters**
+
+<ParamField body="code" type="string" required>
+  Source code to analyze.
+</ParamField>
+
+<ParamField body="language" type="string" required>
+  `go` | `typescript` | `python` | `generic`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="loc" type="integer">Total lines (including blank and comments). Invariant: `loc = sloc + blank_lines + comment_lines`.</ResponseField>
+<ResponseField name="sloc" type="integer">Source lines (non-blank, non-comment).</ResponseField>
+<ResponseField name="blank_lines" type="integer">Empty or whitespace-only lines.</ResponseField>
+<ResponseField name="comment_lines" type="integer">Lines that are comments (`//`, `#`, `/* */`, docstrings).</ResponseField>
+<ResponseField name="functions" type="integer">Count of function/method declarations.</ResponseField>
+<ResponseField name="complexity_estimate" type="integer">Count of branching points (if/for/while/case/select/&&/||).</ResponseField>
+<ResponseField name="language" type="string">Normalized language identifier.</ResponseField>
+
+**Complexity counting by language**
+
+| Token | Go | TypeScript | Python |
+|-------|:--:|:----------:|:------:|
+| `if` / `elif` | ✓ | ✓ | ✓ |
+| `for` / `while` | ✓ | ✓ | ✓ |
+| `case` (switch) | ✓ | ✓ | ✓ |
+| `select` | ✓ | — | — |
+| `&&` / `\|\|` | ✓ | ✓ | — |
+| `and` / `or` | — | — | ✓ |
+| `?` (ternary) | — | ✓ | — |
+
+**Example**
+
+```json
+{
+  "code": "package main\n\nfunc add(a, b int) int {\n\tif a > 0 {\n\t\treturn a + b\n\t}\n\treturn b\n}",
+  "language": "go"
+}
+```
+
+```json
+{
+  "loc": 8,
+  "sloc": 7,
+  "blank_lines": 1,
+  "comment_lines": 0,
+  "functions": 1,
+  "complexity_estimate": 1,
+  "language": "go"
+}
+```
+
+</Accordion>
+
+<Accordion title="code_template — Render Go or Mustache templates">
+
+Render a template string with JSON context bindings. Supports Go's `text/template` and a built-in Mustache interpreter.
+
+**Parameters**
+
+<ParamField body="template" type="string" required>
+  Template string to render.
+</ParamField>
+
+<ParamField body="context" type="string" required>
+  JSON object with variable bindings (as a JSON string).
+</ParamField>
+
+<ParamField body="engine" type="string">
+  `go` | `mustache`. Default: `go`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">Rendered output string.</ResponseField>
+
+**Go engine (`text/template`)**
+
+Full Go standard template syntax: `{{.variable}}`, `{{range .items}}...{{end}}`, `{{if .condition}}...{{end}}`, `{{with .value}}...{{end}}`, all built-in functions (`len`, `index`, `printf`, etc.).
+
+<Note>
+Uses `text/template`, not `html/template`. HTML escaping is the caller's responsibility.
+</Note>
+
+**Mustache engine**
+
+| Tag | Description |
+|-----|-------------|
+| `{{variable}}` | Variable interpolation |
+| `{{{variable}}}` | Unescaped variable |
+| `{{#section}}...{{/section}}` | Truthy check; iterates over arrays |
+| `{{^inverted}}...{{/inverted}}` | Renders when value is falsy or empty |
+| `{{! comment }}` | Comment (stripped from output) |
+
+Dot notation is supported for nested values: `{{user.name}}`. When a section value is an array of objects, each item's keys are merged into the context for that iteration.
+
+**Examples**
+
+<CodeGroup>
+```json Go range template
+{
+  "template": "{{range .items}}- {{.}}\n{{end}}",
+  "context": "{\"items\": [\"foo\", \"bar\", \"baz\"]}",
+  "engine": "go"
+}
+```
+
+```json Mustache iteration
+{
+  "template": "{{#users}}Hello, {{name}}!\n{{/users}}",
+  "context": "{\"users\": [{\"name\": \"Alice\"}, {\"name\": \"Bob\"}]}",
+  "engine": "mustache"
+}
+```
+
+```json Mustache inverted section
+{
+  "template": "{{^items}}No items found.{{/items}}",
+  "context": "{\"items\": []}",
+  "engine": "mustache"
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+</AccordionGroup>

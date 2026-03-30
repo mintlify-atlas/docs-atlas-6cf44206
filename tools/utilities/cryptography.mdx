@@ -1,0 +1,567 @@
+---
+title: "Security & Cryptography"
+description: "7 stateless tools for hashing, signing, JWT management, password hashing, key generation, secure random values, and secret redaction."
+---
+
+<Note>
+  All cryptography tools are stateless and deterministic (except random generation). No external JWT libraries are used — all operations rely on the Go standard library and `golang.org/x/crypto`.
+</Note>
+
+<AccordionGroup>
+
+<Accordion title="crypto_hash">
+
+Hash a string using a standard algorithm. Output encoding is configurable as hexadecimal or Base64.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  String to hash.
+</ParamField>
+
+<ParamField body="algorithm" type="string" default="sha256">
+  Hash algorithm. One of: `sha256`, `sha512`, `md5`, `sha1`.
+</ParamField>
+
+<ParamField body="encoding" type="string" default="hex">
+  Output encoding. One of: `hex`, `base64`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="hash" type="string">
+  The computed hash value in the requested encoding.
+</ResponseField>
+
+<ResponseField name="algorithm" type="string">
+  The algorithm used.
+</ResponseField>
+
+<ResponseField name="encoding" type="string">
+  The encoding applied to the output.
+</ResponseField>
+
+**MCP call example**
+
+```json
+{
+  "tool": "crypto_hash",
+  "arguments": {
+    "input": "hello",
+    "algorithm": "sha256",
+    "encoding": "hex"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "hash": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  "algorithm": "sha256",
+  "encoding": "hex"
+}
+```
+
+</Accordion>
+
+<Accordion title="crypto_hmac">
+
+Compute an HMAC signature for message authentication using SHA-256 or SHA-512. Implemented with the Go standard library `crypto/hmac`.
+
+**Parameters**
+
+<ParamField body="message" type="string" required>
+  Message to authenticate.
+</ParamField>
+
+<ParamField body="key" type="string" required>
+  HMAC secret key.
+</ParamField>
+
+<ParamField body="algorithm" type="string" default="sha256">
+  Hash algorithm. One of: `sha256`, `sha512`.
+</ParamField>
+
+<ParamField body="encoding" type="string" default="hex">
+  Output encoding. One of: `hex`, `base64`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="hmac" type="string">
+  The HMAC signature in the requested encoding.
+</ResponseField>
+
+<ResponseField name="algorithm" type="string">
+  The algorithm used.
+</ResponseField>
+
+**MCP call example**
+
+```json
+{
+  "tool": "crypto_hmac",
+  "arguments": {
+    "message": "the quick brown fox",
+    "key": "my-secret-key",
+    "algorithm": "sha256",
+    "encoding": "hex"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "hmac": "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad",
+  "algorithm": "sha256"
+}
+```
+
+</Accordion>
+
+<Accordion title="crypto_jwt">
+
+Generate, decode, or verify JWT tokens using HS256 or HS512. Implemented without external JWT libraries — pure HMAC over base64url-encoded `header.payload`.
+
+**Parameters**
+
+<ParamField body="operation" type="string" required>
+  Action to perform. One of: `decode`, `verify`, `generate`.
+</ParamField>
+
+<ParamField body="token" type="string">
+  JWT token string. Required for `decode` and `verify` operations.
+</ParamField>
+
+<ParamField body="secret" type="string">
+  HMAC secret key. Required for `verify` and `generate` operations.
+</ParamField>
+
+<ParamField body="payload" type="string" default="{}">
+  JSON payload object for token generation. `iat` and `exp` claims are added automatically.
+</ParamField>
+
+<ParamField body="expiry_seconds" type="number" default="3600">
+  Token expiry in seconds from the current time. Used only for `generate`.
+</ParamField>
+
+<ParamField body="algorithm" type="string" default="HS256">
+  Signing algorithm. One of: `HS256`, `HS512`.
+</ParamField>
+
+**Response — decode**
+
+<ResponseField name="header" type="object">
+  Decoded JWT header, e.g. `{"alg":"HS256","typ":"JWT"}`.
+</ResponseField>
+
+<ResponseField name="payload" type="object">
+  Decoded JWT payload claims.
+</ResponseField>
+
+<ResponseField name="signature" type="string">
+  The raw base64url-encoded signature.
+</ResponseField>
+
+<ResponseField name="expired" type="boolean">
+  `true` if the `exp` claim is in the past.
+</ResponseField>
+
+**Response — verify**
+
+<ResponseField name="valid" type="boolean">
+  `true` if the signature matches and the token is not expired.
+</ResponseField>
+
+<ResponseField name="expired" type="boolean">
+  `true` if the token has expired.
+</ResponseField>
+
+<ResponseField name="claims" type="object">
+  The decoded payload claims.
+</ResponseField>
+
+**Response — generate**
+
+<ResponseField name="token" type="string">
+  The signed JWT token string.
+</ResponseField>
+
+<Tabs>
+  <Tab title="generate">
+    ```json
+    {
+      "tool": "crypto_jwt",
+      "arguments": {
+        "operation": "generate",
+        "secret": "my-secret",
+        "payload": "{\"sub\":\"user123\",\"role\":\"admin\"}",
+        "expiry_seconds": 3600,
+        "algorithm": "HS256"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIn0.abc123"
+    }
+    ```
+  </Tab>
+  <Tab title="verify">
+    ```json
+    {
+      "tool": "crypto_jwt",
+      "arguments": {
+        "operation": "verify",
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+        "secret": "my-secret"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "valid": true,
+      "expired": false,
+      "claims": { "sub": "user123", "role": "admin" }
+    }
+    ```
+  </Tab>
+  <Tab title="decode">
+    ```json
+    {
+      "tool": "crypto_jwt",
+      "arguments": {
+        "operation": "decode",
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      }
+    }
+    ```
+
+    ```json
+    {
+      "header": { "alg": "HS256", "typ": "JWT" },
+      "payload": { "sub": "user123", "iat": 1716000000, "exp": 1716003600 },
+      "signature": "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+      "expired": false
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="crypto_password">
+
+Hash or verify passwords using industry-standard algorithms. Supports bcrypt and argon2id with OWASP-recommended parameters.
+
+**Argon2id defaults (not configurable)**
+
+| Parameter | Value |
+|-----------|-------|
+| Memory (`m`) | 65536 (64 MB) |
+| Iterations (`t`) | 1 |
+| Parallelism (`p`) | 4 |
+| Key length | 32 bytes |
+
+Argon2id hashes are stored in PHC format: `$argon2id$v=19$m=65536,t=1,p=4$<salt>$<hash>`.
+
+**Parameters**
+
+<ParamField body="password" type="string" required>
+  Password to hash or verify.
+</ParamField>
+
+<ParamField body="operation" type="string" required>
+  Operation to perform. One of: `hash`, `verify`.
+</ParamField>
+
+<ParamField body="algorithm" type="string" default="bcrypt">
+  Password hashing algorithm. One of: `bcrypt`, `argon2id`.
+</ParamField>
+
+<ParamField body="hash" type="string">
+  Previously computed hash. Required for `verify` operation.
+</ParamField>
+
+<ParamField body="cost" type="number" default="12">
+  bcrypt work factor (range: 4–31). Higher values are slower but more resistant to brute-force attacks.
+</ParamField>
+
+**Response — hash**
+
+<ResponseField name="hash" type="string">
+  The computed password hash.
+</ResponseField>
+
+**Response — verify**
+
+<ResponseField name="valid" type="boolean">
+  `true` if the password matches the hash.
+</ResponseField>
+
+<Tabs>
+  <Tab title="hash (bcrypt)">
+    ```json
+    {
+      "tool": "crypto_password",
+      "arguments": {
+        "password": "hunter2",
+        "operation": "hash",
+        "algorithm": "bcrypt",
+        "cost": 12
+      }
+    }
+    ```
+
+    ```json
+    { "hash": "$2a$12$..." }
+    ```
+  </Tab>
+  <Tab title="hash (argon2id)">
+    ```json
+    {
+      "tool": "crypto_password",
+      "arguments": {
+        "password": "hunter2",
+        "operation": "hash",
+        "algorithm": "argon2id"
+      }
+    }
+    ```
+
+    ```json
+    { "hash": "$argon2id$v=19$m=65536,t=1,p=4$..." }
+    ```
+  </Tab>
+  <Tab title="verify">
+    ```json
+    {
+      "tool": "crypto_password",
+      "arguments": {
+        "password": "hunter2",
+        "operation": "verify",
+        "algorithm": "bcrypt",
+        "hash": "$2a$12$..."
+      }
+    }
+    ```
+
+    ```json
+    { "valid": true }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="crypto_keygen">
+
+Generate asymmetric key pairs in PEM or JWK format. Supports RSA, EC (P-256/P-384), and Ed25519.
+
+**Parameters**
+
+<ParamField body="key_type" type="string" required>
+  Key algorithm. One of: `rsa`, `ec`, `ed25519`.
+</ParamField>
+
+<ParamField body="bits" type="number" default="2048">
+  RSA key size. One of: `2048`, `4096`. Only applies to `rsa`.
+</ParamField>
+
+<ParamField body="curve" type="string" default="P-256">
+  EC curve. One of: `P-256`, `P-384`. Only applies to `ec`.
+</ParamField>
+
+<ParamField body="format" type="string" default="pem">
+  Output format. One of: `pem`, `jwk`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="private_key" type="string">
+  The private key in the requested format. For JWK, this is a JSON string.
+</ResponseField>
+
+<ResponseField name="public_key" type="string">
+  The public key in the requested format. For JWK, this is a JSON string.
+</ResponseField>
+
+<ResponseField name="key_type" type="string">
+  The key type that was generated.
+</ResponseField>
+
+**Key type PEM formats**
+
+| Type | Private key PEM type | Public key PEM type | JWK `kty` |
+|------|---------------------|---------------------|-----------|
+| RSA | `PRIVATE KEY` (PKCS#8) | `PUBLIC KEY` (PKIX) | `RSA` |
+| EC | `EC PRIVATE KEY` | `PUBLIC KEY` (PKIX) | `EC` with `crv` |
+| Ed25519 | `PRIVATE KEY` (PKCS#8) | `PUBLIC KEY` (PKIX) | `OKP` with `crv: Ed25519` |
+
+**MCP call example**
+
+```json
+{
+  "tool": "crypto_keygen",
+  "arguments": {
+    "key_type": "ec",
+    "curve": "P-256",
+    "format": "pem"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "private_key": "-----BEGIN EC PRIVATE KEY-----\n...\n-----END EC PRIVATE KEY-----\n",
+  "public_key": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n",
+  "key_type": "ec"
+}
+```
+
+</Accordion>
+
+<Accordion title="crypto_random">
+
+Generate cryptographically secure random values using `crypto/rand`. Supports hex/Base64 tokens, raw bytes, and numeric OTPs.
+
+**Parameters**
+
+<ParamField body="kind" type="string" required>
+  Type of random value. One of: `token`, `bytes`, `otp`.
+</ParamField>
+
+<ParamField body="length" type="number" default="32 (token/bytes), 6 (otp)">
+  Length in bytes for `token`/`bytes`, or number of digits for `otp`.
+</ParamField>
+
+<ParamField body="encoding" type="string" default="hex">
+  Output encoding for `token` and `bytes`. One of: `hex`, `base64`, `base64url`. Ignored for `otp`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="value" type="string">
+  The generated random value.
+</ResponseField>
+
+**Kind details**
+
+| Kind | Description | Example output |
+|------|-------------|----------------|
+| `token` | Random bytes encoded as string | `"a3f7bc9e..."` (hex) |
+| `bytes` | Same as `token` | `"a3f7bc9e..."` (hex) |
+| `otp` | Numeric digits only | `"492817"` |
+
+<Tabs>
+  <Tab title="hex token">
+    ```json
+    {
+      "tool": "crypto_random",
+      "arguments": {
+        "kind": "token",
+        "length": 32,
+        "encoding": "hex"
+      }
+    }
+    ```
+
+    ```json
+    { "value": "a3f7bc9e1d4f2083c6e5a1b49d7c8f20..." }
+    ```
+  </Tab>
+  <Tab title="OTP">
+    ```json
+    {
+      "tool": "crypto_random",
+      "arguments": {
+        "kind": "otp",
+        "length": 6
+      }
+    }
+    ```
+
+    ```json
+    { "value": "492817" }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="crypto_mask">
+
+Scan text or log output and redact patterns that match known secret formats: API keys, passwords, email addresses, credit cards, and JWTs.
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Text to scan and redact.
+</ParamField>
+
+<ParamField body="patterns" type="string[]" default='["all"]'>
+  Patterns to activate. One or more of: `api_key`, `password`, `email`, `credit_card`, `jwt`, `all`.
+</ParamField>
+
+<ParamField body="replacement" type="string" default="[REDACTED]">
+  Replacement string for matched secrets. The replacement string itself is never re-scanned.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The text with secrets replaced by the replacement string.
+</ResponseField>
+
+<ResponseField name="redacted_count" type="number">
+  Total number of matches redacted across all patterns.
+</ResponseField>
+
+**Pattern reference**
+
+| Pattern | Detects |
+|---------|---------|
+| `api_key` | Tokens starting with `sk-`, `pk-`, `api_`, `key_` followed by 20+ characters |
+| `password` | Key-value pairs like `password=hunter2`, `passwd: "foo"` |
+| `email` | Standard email addresses |
+| `credit_card` | 13–19 consecutive digits (with optional separators) |
+| `jwt` | Three-part base64url tokens starting with `eyJ` |
+| `all` | Activates all patterns above |
+
+**MCP call example**
+
+```json
+{
+  "tool": "crypto_mask",
+  "arguments": {
+    "text": "Connecting with key sk-abc123defg456hijklm to API. User: alice@example.com",
+    "patterns": ["api_key", "email"],
+    "replacement": "[REDACTED]"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "result": "Connecting with key [REDACTED] to API. User: [REDACTED]",
+  "redacted_count": 2
+}
+```
+
+<Tip>
+  Use `patterns: ["all"]` to catch the broadest set of secrets in log output before sharing with third parties.
+</Tip>
+
+</Accordion>
+
+</AccordionGroup>

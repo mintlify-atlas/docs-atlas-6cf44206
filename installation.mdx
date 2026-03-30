@@ -1,0 +1,344 @@
+---
+title: "Installation"
+description: "Install DevForge MCP via Homebrew or build from source. Covers the MCP server, CLI/TUI, dpf media engine, config file, and database initialization."
+---
+
+This guide walks you through installing all three DevForge components — `devforge-mcp` (MCP server), `devforge` (CLI/TUI), and `dpf` (media engine) — and getting them configured and ready to use.
+
+## Prerequisites
+
+| Dependency | Version | Required | Purpose |
+|------------|---------|----------|---------|
+| Go | ≥ 1.24.5 | Yes | Building from source |
+| `gcc` / `clang` | any recent | Yes | CGO required by `go-sqlite3` |
+| `make` | any | Yes | Makefile build targets |
+| Ollama | any | No | Semantic vector search |
+| Rust toolchain | stable | No | Only to recompile `dpf` from source |
+
+Install the C toolchain before building from source:
+
+<Tabs>
+  <Tab title="Debian / Ubuntu">
+    ```bash
+    sudo apt-get install build-essential
+    ```
+  </Tab>
+  <Tab title="macOS">
+    ```bash
+    xcode-select --install
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Option 1: Homebrew (recommended)
+
+Homebrew installs all three components — `devforge-mcp`, `devforge`, and `dpf` — in a single command. Available on Linux and macOS.
+
+<Tabs>
+  <Tab title="Direct URL (recommended)">
+    ```bash
+    brew install https://raw.githubusercontent.com/GustavoGutierrez/devforge-mcp/homebrew-tap/Formula/devforge.rb
+    ```
+
+    This works immediately without tapping the repository first.
+  </Tab>
+  <Tab title="Tap then install">
+    ```bash
+    brew tap --custom-remote gustavogutierrez/devforge \
+      https://github.com/GustavoGutierrez/devforge-mcp homebrew-tap
+    brew install devforge
+    ```
+
+    The `--custom-remote` flag is required because this repository is named `devforge-mcp` rather than the `homebrew-devforge` convention Homebrew expects.
+  </Tab>
+</Tabs>
+
+After installation, `devforge-mcp`, `devforge`, and `dpf` are available in your PATH.
+
+To update later:
+
+```bash
+brew update
+brew upgrade devforge
+```
+
+---
+
+## Option 2: From source
+
+Build from source with Go 1.24+ and CGO enabled.
+
+### Clone the repository
+
+```bash
+git clone https://github.com/GustavoGutierrez/devforge-mcp.git
+cd devforge-mcp
+```
+
+### Download the dpf binary
+
+The `dpf` binary (the DevPixelForge Rust media engine) is not included in the repository. Choose one method:
+
+<Tabs>
+  <Tab title="Download pre-built (recommended)">
+    ```bash
+    # Download the latest release
+    bash scripts/install-dpf.sh
+
+    # Or download a specific version
+    bash scripts/install-dpf.sh 0.2.0
+    ```
+
+    The script fetches the binary from the [DevPixelForge releases](https://github.com/GustavoGutierrez/devpixelforge/releases) and places it at `bin/dpf`.
+  </Tab>
+  <Tab title="Build from source">
+    Requires the Rust toolchain. Clone DevPixelForge alongside devforge-mcp:
+
+    ```bash
+    git clone https://github.com/GustavoGutierrez/devpixelforge.git
+    cd devpixelforge
+
+    # Dynamic binary
+    make build-rust
+
+    # Or fully static binary (no system library dependencies)
+    make build-rust-static
+
+    # Copy to devforge-mcp
+    cp target/release/dpf ../devforge-mcp/bin/dpf
+    chmod +x ../devforge-mcp/bin/dpf
+    ```
+
+    <Tip>
+      The static binary (`build-rust-static`) is recommended for distribution — it has no system library dependencies.
+    </Tip>
+  </Tab>
+</Tabs>
+
+### Build and install the binaries
+
+The recommended installation path is `~/.local/bin`. The install script builds both binaries and copies them alongside `dpf`:
+
+```bash
+bash scripts/install.sh
+```
+
+Or use the Makefile equivalent:
+
+```bash
+make install
+```
+
+To install to a custom directory:
+
+```bash
+make install INSTALL_DIR=/usr/local/bin
+```
+
+After installation, the following files are present in `INSTALL_DIR`:
+
+```
+~/.local/bin/
+├── devforge-mcp    # MCP server (stdio transport)
+├── devforge        # CLI/TUI
+└── dpf             # Rust media processing engine
+```
+
+### Make the dpf binary executable
+
+When building from source, ensure the binary is executable:
+
+```bash
+chmod +x bin/dpf
+```
+
+<Warning>
+  The MCP server looks for `dpf` at `./bin/dpf` **relative to its working directory**, not on `PATH`. If you move the binary, the working directory must match. Tools that require `dpf` return a structured error if it is missing — the server does not crash.
+</Warning>
+
+---
+
+## Add `~/.local/bin` to your PATH
+
+Add the following line to your shell profile (`~/.bashrc`, `~/.zshrc`, or equivalent) if it is not already there:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Reload the shell:
+
+```bash
+source ~/.bashrc   # or source ~/.zshrc
+```
+
+---
+
+## Create the config file
+
+The MCP server and CLI share a single configuration file:
+
+```
+~/.config/devforge/config.json
+```
+
+Create it with the default structure:
+
+```bash
+mkdir -p ~/.config/devforge
+cat > ~/.config/devforge/config.json <<'EOF'
+{
+  "gemini_api_key": "",
+  "ollama_url": "http://localhost:11434",
+  "embedding_model": "nomic-embed-text"
+}
+EOF
+chmod 600 ~/.config/devforge/config.json
+```
+
+| Field | Default | Purpose |
+|-------|---------|---------|
+| `gemini_api_key` | `""` | Required to use `generate_ui_image` and `ui2md` |
+| `ollama_url` | `http://localhost:11434` | Ollama instance for vector embeddings |
+| `embedding_model` | `nomic-embed-text` | Embedding model used by Ollama |
+
+<Note>
+  Override the config path for any session using the `DEV_FORGE_CONFIG` environment variable:
+
+  ```bash
+  DEV_FORGE_CONFIG=/etc/devforge/config.json devforge-mcp
+  ```
+</Note>
+
+---
+
+## Initialize the database
+
+The MCP server and CLI require a seeded SQLite database. From the project root:
+
+```bash
+make db-init   # creates schema and applies migrations
+make db-seed   # seeds patterns, palettes, and architectures from db/seeds/*.sql
+```
+
+Or in one step:
+
+```bash
+make dist      # build + db-init + db-seed
+```
+
+The default database path is `dist/devforge.db`. When running from `~/.local/bin`, specify the path explicitly:
+
+```bash
+make db-init DB_PATH=~/.local/share/devforge/devforge.db
+make db-seed  DB_PATH=~/.local/share/devforge/devforge.db
+```
+
+---
+
+## Optional: Ollama for semantic search
+
+Without Ollama the server falls back to FTS5 full-text search automatically. To enable vector similarity search:
+
+<Steps>
+  <Step title="Install Ollama">
+    Download and install Ollama from [ollama.com/download](https://ollama.com/download).
+  </Step>
+  <Step title="Pull the embedding model">
+    ```bash
+    ollama pull nomic-embed-text
+    ```
+  </Step>
+  <Step title="Generate embeddings for seeded rows">
+    ```bash
+    make db-embeddings
+    ```
+
+    This generates 768-dimensional embeddings for all rows in the `patterns` and `architectures` tables and stores them in the `embedding` column.
+  </Step>
+</Steps>
+
+With Ollama running, `list_patterns` with `mode: "semantic"` uses vector ANN search. Without it, the tool falls back to FTS5 silently.
+
+---
+
+## Optional: Gemini API key
+
+Required only for `generate_ui_image` and `ui2md`. Add the key to your config file:
+
+```bash
+nano ~/.config/devforge/config.json
+# Set "gemini_api_key": "AIzaXXXX..."
+```
+
+Alternatively, use the `configure_gemini` MCP tool from any connected AI client. This hot-reloads the key into the running server without a restart.
+
+---
+
+## Verifying the installation
+
+Run a JSON-RPC smoke test by piping an `initialize` message directly to the server on stdin:
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke-test","version":"0.1"}}}' \
+  | devforge-mcp
+```
+
+A valid response includes `"result"` and `"serverInfo"`, confirming the server is working correctly. See the [Quickstart](/quickstart) for the expected output format.
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="cgo: C compiler 'gcc' not found">
+    The C toolchain is missing. Install it:
+
+    - **Linux**: `sudo apt-get install build-essential`
+    - **macOS**: `xcode-select --install`
+
+    Verify with `gcc --version`.
+  </Accordion>
+  <Accordion title="go build fails with undefined sqlite symbols">
+    Always build with `CGO_ENABLED=1`. Plain `go build ./...` will fail because of the `go-libsql` driver.
+
+    ```bash
+    CGO_ENABLED=1 go build ./cmd/devforge-mcp/
+    ```
+
+    All Makefile targets and the install script set this flag automatically.
+  </Accordion>
+  <Accordion title="db-seed fails: database not found">
+    Run `make db-init` (or `make db-init DB_PATH=...`) before `make db-seed`. The `db-seed` target requires the schema to exist first.
+  </Accordion>
+  <Accordion title="optimize_images or generate_favicon return an error about the dpf binary">
+    The MCP server looks for `dpf` at `./bin/dpf` relative to its **working directory** — not on `PATH`. Ensure:
+
+    1. The binary exists at `bin/dpf` in the working directory.
+    2. The binary is executable: `chmod +x bin/dpf`.
+
+    When running from `~/.local/bin`, the Homebrew formula places `dpf` alongside the other binaries and configures the working directory correctly.
+  </Accordion>
+  <Accordion title="generate_ui_image returns 'gemini_api_key not configured'">
+    Set the key in `~/.config/devforge/config.json`:
+
+    ```json
+    {
+      "gemini_api_key": "AIzaXXXX..."
+    }
+    ```
+
+    Or call the `configure_gemini` MCP tool from any connected AI client. The key is hot-reloaded without restarting the server.
+  </Accordion>
+  <Accordion title="FTS5 not available error on startup">
+    The server exits with a clear error if the SQLite build lacks FTS5. Use the `sqlite_fts5` build tag with `go-sqlite3`:
+
+    ```bash
+    CGO_ENABLED=1 go build -tags sqlite_fts5 ./cmd/devforge-mcp/
+    ```
+
+    The pre-built Homebrew bottles are compiled with FTS5 support.
+  </Accordion>
+</AccordionGroup>

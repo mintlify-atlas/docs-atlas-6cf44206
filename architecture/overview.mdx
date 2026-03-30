@@ -1,0 +1,147 @@
+---
+title: 'Architecture Overview'
+description: 'System components, startup sequence, hot-reload mechanism, and transport layer for DevForge MCP.'
+keywords: ['architecture', 'mcp server', 'stdio', 'components', 'startup', 'hot-reload']
+---
+
+DevForge MCP is a Go binary that exposes tools via the MCP stdio transport. It consists of three main processes that share common dependencies: the MCP server, the CLI/TUI, and the DevPixelForge Rust media engine.
+
+## Component diagram
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                       MCP Client                            │
+│           (Claude Code, Claude Desktop, VS Code,             │
+│            Cursor, OpenCode, any stdio client)               │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ JSON-RPC 2.0 / stdio
+                       ▼
+┌─────────────────────────────────────────────────────────────┐
+│               cmd/devforge-mcp/main.go                      │
+│                                                             │
+│   mcpApp {                                                  │
+│     srv: *tools.Server     ← tool handlers                  │
+│     geminiKey, imageModel  ← hot-reloadable via RWMutex     │
+│   }                                                         │
+│                                                             │
+│   tool registry → mcp-go SDK → ServeStdio()                 │
+└──────┬─────────────────────┬───────────────────────────────┘
+       │                     │
+       ▼                     ▼
+┌─────────────┐    ┌──────────────────────────┐
+│ internal/db │    │ internal/dpf             │
+│             │    │ StreamClient             │
+│ SQLite/     │    │ (persistent Rust process) │
+│ libSQL      │    └──────────┬───────────────┘
+│ FTS5 + vec  │               │ stdin/stdout JSON
+│             │               ▼
+│ tables:     │    ┌──────────────────────────┐
+│  patterns   │    │ bin/dpf                  │
+│  architectures   │ (DevPixelForge engine)   │
+│  tokens     │    └──────────────────────────┘
+│  audits     │
+│  assets     │    ┌──────────────────────────┐
+│  palettes   │    │ Google Gemini API        │
+└─────────────┘    │ (generate_ui_image)      │
+                   └──────────────────────────┘
+
+       ┌──────────────────────────────────────┐
+       │          cmd/devforge/main.go        │
+       │          CLI/TUI (Bubble Tea)         │
+       │                                      │
+       │  Same deps: DB + tools.Server        │
+       │  Views: Home, Browse, Analyze,       │
+       │  Generate, Settings, MCP Setup, etc. │
+       └──────────────────────────────────────┘
+```
+
+## Transport
+
+The MCP server uses **stdio only** (JSON-RPC 2.0). The MCP client launches `devforge-mcp` as a child process; messages flow over stdin/stdout. There is no HTTP transport.
+
+```bash
+# The client config points to the binary
+{
+  "mcpServers": {
+    "devforge": {
+      "command": "/path/to/devforge-mcp"
+    }
+  }
+}
+```
+
+## Startup sequence
+
+The entry point at `cmd/devforge-mcp/main.go` initializes components in strict order:
+
+<Steps>
+  <Step title="Config">
+    Reads `~/.config/devforge/config.json` (or `DEV_FORGE_CONFIG` if set). Parses `gemini_api_key`, `ollama_url`, `embedding_model`, and `image_model`.
+  </Step>
+  <Step title="DB">
+    Opens the SQLite/libSQL database, runs schema migrations (idempotent `CREATE TABLE IF NOT EXISTS`), enables WAL mode, and enables foreign keys.
+  </Step>
+  <Step title="Embedder">
+    Pings Ollama at the configured `ollama_url`. If Ollama responds, the embedding client is activated and semantic search becomes available. If not, the server continues with FTS5-only search — no error is raised.
+  </Step>
+  <Step title="StreamClient">
+    Launches `./bin/dpf` as a persistent child process in streaming mode. If the binary is missing or not executable, tools that require it return a structured JSON error on invocation; the server does not crash.
+  </Step>
+  <Step title="tools.Server">
+    Constructs the shared `tools.Server` struct with references to `DB`, the `StreamClient`, the `EmbeddingClient`, and a `GetConfig` callback for reading the current Gemini key.
+  </Step>
+  <Step title="Backfill">
+    Starts a background goroutine that generates embeddings for any rows in `patterns` or `architectures` where `embedding IS NULL`. Runs non-blocking; does not delay server readiness.
+  </Step>
+  <Step title="ServeStdio">
+    Registers all tools with the `mcp-go` SDK and calls `ServeStdio()`, entering the JSON-RPC 2.0 read loop on stdin.
+  </Step>
+</Steps>
+
+## mcpApp struct
+
+The top-level application state is held in `mcpApp`:
+
+```go
+type mcpApp struct {
+    srv        *tools.Server
+    geminiKey  string
+    imageModel string
+    mu         sync.RWMutex
+}
+```
+
+All fields accessed by tool handlers are protected by `mu`. The `srv` field is set once at startup and never mutated. `geminiKey` and `imageModel` are the only hot-reloadable fields.
+
+## Hot-reload mechanism
+
+The `configure_gemini` tool updates the Gemini API key in-memory without restarting the server:
+
+```go
+func (app *mcpApp) setGeminiKey(key string) {
+    app.mu.Lock()
+    defer app.mu.Unlock()
+    app.geminiKey = key
+}
+
+func (app *mcpApp) getGeminiKey() string {
+    app.mu.RLock()
+    defer app.mu.RUnlock()
+    return app.geminiKey
+}
+```
+
+The `generate_ui_image` tool handler always calls `app.getGeminiKey()` at invocation time, so it always uses the current value.
+
+## CLI/TUI
+
+The `cmd/devforge` binary uses the same `internal/db` package and `tools.Server` as the MCP server. It does not start a separate MCP process — it calls tool logic directly. The Bubble Tea root model manages navigation via `NavigateTo` messages between independent view sub-models.
+
+<CardGroup cols={2}>
+  <Card title="Database" icon="database" href="/architecture/database">
+    SQLite schema, FTS5 tables, vector ANN indexes, and search strategies.
+  </Card>
+  <Card title="DevPixelForge bridge" icon="link" href="/architecture/dpf-bridge">
+    The Rust media engine, StreamClient lifecycle, and all job types.
+  </Card>
+</CardGroup>

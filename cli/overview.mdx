@@ -1,0 +1,199 @@
+---
+title: 'CLI & TUI Overview'
+description: 'A Bubble Tea terminal interface for browsing patterns, launching audits, generating assets, and configuring integrations — all without leaving the terminal.'
+keywords: ['cli', 'tui', 'bubble tea', 'terminal', 'devforge']
+---
+
+The `devforge` binary ships a full-featured terminal UI built with [Bubble Tea](https://github.com/charmbracelet/bubbletea). It connects to the same SQLite database and tools layer as the MCP server, so every operation you run from the TUI is powered by the same logic exposed to AI clients.
+
+## Launching the CLI
+
+```bash
+# After installing via Homebrew or building from source
+devforge
+
+# Or directly from the project directory
+./devforge
+```
+
+<Note>
+The CLI and the MCP server share the same config file at `~/.config/devforge/config.json`. Any Gemini API key you configure in Settings is immediately available to both.
+</Note>
+
+## Navigation
+
+The TUI uses a root model that manages navigation between views via internal `NavigateTo` messages. Each view is an independent Bubble Tea sub-model implementing `Init()`, `Update()`, and `View()`. Press arrow keys or `j`/`k` to move through menu items; `Enter` to select; `Esc` or `q` to return to the previous view.
+
+## Views
+
+<AccordionGroup>
+  <Accordion title="Home" icon="house">
+    The entry point. Displays a scrollable menu with all available actions. Selecting an item navigates to the corresponding view.
+
+    Menu items:
+    - Browse patterns
+    - Browse architectures
+    - Analyze layout file
+    - Generate layout
+    - Generate UI images
+    - Optimize images
+    - Generate favicon
+    - Process video
+    - Process audio
+    - UI to Markdown
+    - Explore color palettes
+    - Settings
+    - Add Record
+    - Setup MCP Clients
+    - About
+    - Quit
+  </Accordion>
+
+  <Accordion title="Browse patterns" icon="grid-2">
+    Displays stored UI patterns with filter controls and a live search bar.
+
+    **Filter options:**
+    - `framework` — `spa-vite`, `astro`, `next`, `sveltekit`, `nuxt`, `vanilla`
+    - `css_mode` — `tailwind-v4`, `plain-css`
+    - `tags` — comma-separated tag filter
+    - Free-text search via FTS5 (matches name, tags, description)
+
+    Results update as you type. Select a pattern to view its snippet and CSS in a detail pane.
+  </Accordion>
+
+  <Accordion title="Browse architectures" icon="diagram-project">
+    Same filter and search interface as Browse patterns, but queries the `architectures` table. Supports the same framework, css_mode, tags, and FTS5 text filters.
+  </Accordion>
+
+  <Accordion title="Analyze layout file" icon="magnifying-glass">
+    A form that calls the `analyze_layout` MCP tool against a local file.
+
+    **Form fields:**
+    - File path (the HTML/JSX/Svelte/Vue file to audit)
+    - Framework
+    - CSS mode
+
+    Results show a score, a list of issues with severity and suggested fix, and a summary. Analysis results are persisted to the `audits` table.
+  </Accordion>
+
+  <Accordion title="Generate layout" icon="wand-magic-sparkles">
+    Calls `suggest_layout` and optionally saves the result as a pattern.
+
+    **Form fields:**
+    - Description — what the layout should do
+    - Framework
+    - CSS mode
+    - Fidelity — `wireframe`, `mid`, or `production`
+
+    After generation, you can confirm to store the result via `store_pattern`.
+  </Accordion>
+
+  <Accordion title="Generate UI images" icon="image">
+    Calls `generate_ui_image` using the configured Gemini API key.
+
+    If `gemini_api_key` is not set, the view displays a warning and offers a direct link to the Settings view:
+
+    > ⚠️  Gemini API key not configured. Go to Settings to enable it.
+
+    **Form fields (when key is present):**
+    - Prompt — description of the image to generate
+    - Style — `wireframe`, `mockup`, or `illustration`
+    - Width × height in pixels
+    - Output path
+  </Accordion>
+
+  <Accordion title="Optimize images" icon="bolt">
+    Batch image optimization via the DevPixelForge Rust engine.
+
+    **Selection fields:**
+    - Input paths (multiple files)
+    - Output formats — `webp`, `avif`, `png`
+    - Dimensions and quality settings
+
+    Calls `optimize_images` and displays per-file results including output size.
+  </Accordion>
+
+  <Accordion title="Generate favicon" icon="star">
+    Generates a full favicon pack from a source SVG or PNG.
+
+    **Fields:**
+    - Base image path
+    - Background color (hex)
+
+    Calls `generate_favicon` and displays the output paths and ready-to-paste HTML snippets. The output is always square — letterboxing is applied if the source is not.
+  </Accordion>
+
+  <Accordion title="Process video" icon="video">
+    Invokes video tools (`video_transcode`, `video_resize`, `video_trim`, `video_thumbnail`, `video_profile`) via the DevPixelForge bridge. Requires FFmpeg to be installed on the system.
+  </Accordion>
+
+  <Accordion title="Process audio" icon="music">
+    Invokes audio tools (`audio_transcode`, `audio_trim`, `audio_normalize`, `audio_silence_trim`) via the DevPixelForge bridge. Requires FFmpeg to be installed on the system.
+  </Accordion>
+
+  <Accordion title="UI to Markdown" icon="file-lines">
+    Analyzes a UI screenshot and generates a Markdown design spec using `ui2md`. Requires `gemini_api_key` to be configured.
+  </Accordion>
+
+  <Accordion title="Explore color palettes" icon="palette">
+    Calls `suggest_color_palettes` and optionally saves results to the `palettes` table.
+
+    **Form fields:**
+    - `use_case` — e.g. `"SaaS dashboard"`, `"marketing site"`
+    - `mood` — e.g. `"calm"`, `"bold"`, `"minimal"`, `"professional"`
+
+    Returned palettes include 7 semantic color tokens each: `background`, `surface`, `primary`, `primary-soft`, `accent`, `text`, `muted`.
+  </Accordion>
+
+  <Accordion title="Settings" icon="gear">
+    Displays the current configuration state and allows editing the Gemini API key.
+
+    - Shows `✓ Configured` or `✗ Not configured` for `gemini_api_key`.
+    - The key input field is **masked** for security.
+    - On confirm: writes to `~/.config/devforge/config.json` with `0600` permissions and calls `configure_gemini` to hot-reload the key into the running MCP server without restart.
+    - You can clear the key to disable `generate_ui_image`.
+  </Accordion>
+
+  <Accordion title="Add Record" icon="plus">
+    A wizard for adding a new pattern or architecture directly to the database without going through the MCP server.
+  </Accordion>
+
+  <Accordion title="Setup MCP Clients" icon="plug">
+    An automated wizard that writes the MCP server configuration to supported clients.
+
+    **Supported clients:**
+    - OpenCode
+    - Claude Code
+    - VS Code (with the MCP extension)
+
+    The wizard auto-detects Homebrew-installed binaries and writes the correct `mcpServers` JSON block to the appropriate config file (global or project-local). See [Connect overview](/connect/overview) for manual setup instructions.
+  </Accordion>
+</AccordionGroup>
+
+## Stack auto-detection
+
+When you open a form that requires `framework` or `css_mode`, the TUI attempts to detect the current project's stack by reading config files in the working directory:
+
+| File | Detected framework |
+|------|--------------------|
+| `astro.config.*` | `astro` |
+| `next.config.*` | `next` |
+| `svelte.config.*` | `sveltekit` |
+| `nuxt.config.*` | `nuxt` |
+| `package.json` (Vite dep) | `spa-vite` |
+
+If detection succeeds, `framework` and `css_mode` fields are pre-filled. You can override them manually before submitting.
+
+## Shared configuration
+
+The CLI reads and writes the same config file used by the MCP server:
+
+```
+~/.config/devforge/config.json
+```
+
+Override the path with the `DEV_FORGE_CONFIG` environment variable. See [Configuration](/cli/configuration) for the full field reference.
+
+<Tip>
+Run `devforge` in a project directory so stack auto-detection can read your local config files and pre-fill framework defaults.
+</Tip>

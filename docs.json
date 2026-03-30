@@ -1,122 +1,108 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "DevForge MCP",
+  "theme": "aspen",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#94cb04",
+    "light": "#545454"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/288cc7c4-5cef-4376-950b-bdf0083eedae.png",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/GustavoGutierrez/devforge-mcp"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/GustavoGutierrez/devforge-mcp"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installation",
+              "quickstart"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Connect to AI Clients",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "connect/overview",
+              "connect/claude-code",
+              "connect/vscode",
+              "connect/claude-desktop"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "CLI & TUI",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "cli/overview",
+              "cli/configuration"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Architecture",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "architecture/overview",
+              "architecture/database",
+              "architecture/dpf-bridge"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/adding-a-tool",
+              "guides/semantic-search",
+              "guides/homebrew-release"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Tools Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "UI & Design",
             "pages": [
-              "api-reference/introduction"
+              "tools/ui-design/analyze-layout",
+              "tools/ui-design/suggest-layout",
+              "tools/ui-design/manage-tokens",
+              "tools/ui-design/patterns",
+              "tools/ui-design/color-palettes"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Media Processing",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "tools/media/images",
+              "tools/media/video",
+              "tools/media/audio",
+              "tools/media/generate-ui-image"
+            ]
+          },
+          {
+            "group": "Developer Utilities",
+            "pages": [
+              "tools/utilities/text-encoding",
+              "tools/utilities/data-format",
+              "tools/utilities/cryptography",
+              "tools/utilities/http-networking",
+              "tools/utilities/date-time",
+              "tools/utilities/file-archive",
+              "tools/utilities/frontend",
+              "tools/utilities/backend",
+              "tools/utilities/code"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

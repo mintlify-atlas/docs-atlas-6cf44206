@@ -1,0 +1,199 @@
+---
+title: 'Claude Desktop'
+description: 'Connect DevForge MCP to Claude Desktop on macOS, Linux, or Windows by editing the claude_desktop_config.json file.'
+keywords: ['claude desktop', 'mcp', 'devforge', 'stdio', 'claude_desktop_config.json', 'macos', 'linux']
+---
+
+Claude Desktop reads MCP server configuration from a JSON file on disk. The file location differs by operating system. After saving the file, you must **restart Claude Desktop** for the changes to take effect.
+
+---
+
+## Before you start
+
+You need the absolute path to the `devforge-mcp` binary. Run:
+
+```bash
+which devforge-mcp
+```
+
+Replace the binary path in the examples below with the path returned by that command.
+
+---
+
+## Config file location
+
+<Tabs>
+  <Tab title="macOS">
+    ```
+    ~/Library/Application Support/Claude/claude_desktop_config.json
+    ```
+
+    Open the directory in Finder:
+
+    ```bash
+    open ~/Library/Application\ Support/Claude/
+    ```
+  </Tab>
+  <Tab title="Linux">
+    ```
+    ~/.config/Claude/claude_desktop_config.json
+    ```
+
+    Create the directory if it does not exist:
+
+    ```bash
+    mkdir -p ~/.config/Claude
+    ```
+  </Tab>
+  <Tab title="Windows">
+    ```
+    %APPDATA%\Claude\claude_desktop_config.json
+    ```
+
+    Open the directory in Explorer:
+
+    ```powershell
+    explorer $env:APPDATA\Claude
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Configuration
+
+<Tabs>
+  <Tab title="macOS">
+    Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+    ```json
+    {
+      "mcpServers": {
+        "devforge": {
+          "command": "/opt/homebrew/bin/devforge-mcp",
+          "args": [],
+          "env": {
+            "DEV_FORGE_CONFIG": "/home/USERNAME/.config/devforge/config.json"
+          }
+        }
+      }
+    }
+    ```
+
+    <Note>
+    Use `/opt/homebrew/bin/devforge-mcp` for Apple Silicon Macs. For Intel Macs, use `/usr/local/bin/devforge-mcp`. Run `which devforge-mcp` to confirm the correct path on your machine.
+    </Note>
+  </Tab>
+  <Tab title="Linux">
+    Edit `~/.config/Claude/claude_desktop_config.json`:
+
+    ```json
+    {
+      "mcpServers": {
+        "devforge": {
+          "command": "/home/linuxbrew/.linuxbrew/bin/devforge-mcp",
+          "args": [],
+          "env": {
+            "DEV_FORGE_CONFIG": "/home/USERNAME/.config/devforge/config.json"
+          }
+        }
+      }
+    }
+    ```
+
+    <Note>
+    If you installed via Linuxbrew the binary is at `/home/linuxbrew/.linuxbrew/bin/devforge-mcp`. For a manual install it is typically at `~/.local/bin/devforge-mcp`. Run `which devforge-mcp` to confirm.
+    </Note>
+  </Tab>
+  <Tab title="Windows">
+    Edit `%APPDATA%\Claude\claude_desktop_config.json`:
+
+    ```json
+    {
+      "mcpServers": {
+        "devforge": {
+          "command": "C:\\Users\\USERNAME\\.local\\bin\\devforge-mcp.exe",
+          "args": [],
+          "env": {
+            "DEV_FORGE_CONFIG": "C:\\Users\\USERNAME\\.config\\devforge\\config.json"
+          }
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+If the config file already registers other MCP servers, add the `"devforge"` key alongside them inside the existing `mcpServers` object — do not replace the whole file.
+
+---
+
+## Quick setup script
+
+You can also use the DevForge setup script to write the config automatically:
+
+```bash
+bash scripts/setup-mcp-client.sh
+```
+
+Select **option 2** for Claude Desktop when prompted. The script auto-detects your platform and binary path.
+
+---
+
+## Apply the changes
+
+<Steps>
+  <Step title="Save the config file">
+    Ensure the JSON is valid before saving. You can validate it with:
+
+    ```bash
+    cat ~/Library/Application\ Support/Claude/claude_desktop_config.json | jq .
+    ```
+
+    (Adjust the path for your OS.)
+  </Step>
+  <Step title="Restart Claude Desktop">
+    Fully quit and relaunch the application. The `devforge` tools will appear in the tool palette after restart.
+  </Step>
+</Steps>
+
+<Warning>
+Unlike Claude Code, Claude Desktop requires a full application restart after editing the config file. Changes do not take effect until the app is restarted.
+</Warning>
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Tools do not appear after restart">
+    Verify the JSON in your config file is valid — a syntax error will silently prevent the server from loading. Run the file through `jq .` or a JSON validator to check.
+
+    Also confirm the binary path is correct and the file is executable:
+
+    ```bash
+    which devforge-mcp
+    ls -la $(which devforge-mcp)
+    ```
+  </Accordion>
+
+  <Accordion title="Config file does not exist">
+    Create the file and its parent directory manually:
+
+    ```bash
+    # macOS
+    mkdir -p ~/Library/Application\ Support/Claude
+    echo '{"mcpServers":{}}' > ~/Library/Application\ Support/Claude/claude_desktop_config.json
+
+    # Linux
+    mkdir -p ~/.config/Claude
+    echo '{"mcpServers":{}}' > ~/.config/Claude/claude_desktop_config.json
+    ```
+
+    Then add the `devforge` entry inside `mcpServers` and restart Claude Desktop.
+  </Accordion>
+
+  <Accordion title="Image tools return errors">
+    The `dpf` (DevPixelForge) binary must be accessible from the server's working directory. See the [transport overview](/connect/overview#troubleshooting) for steps to resolve this.
+  </Accordion>
+</AccordionGroup>

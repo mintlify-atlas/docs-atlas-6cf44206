@@ -1,0 +1,291 @@
+---
+title: 'DevPixelForge Bridge'
+description: 'The Go bridge to the DevPixelForge Rust media engine — StreamClient lifecycle, client types, all job types, and error handling.'
+keywords: ['devpixelforge', 'dpf', 'rust', 'streamclient', 'media processing', 'images', 'video', 'audio']
+---
+
+DevPixelForge (`dpf`) is a Rust-based media processing engine that handles all image, video, and audio operations in DevForge MCP. It ships as a pre-built binary at `bin/dpf`. The Go bridge in `internal/dpf/` communicates with the binary via JSON over stdin/stdout.
+
+Source: [github.com/GustavoGutierrez/devpixelforge](https://github.com/GustavoGutierrez/devpixelforge)
+
+## Binary setup
+
+```bash
+# Ensure the binary is executable
+chmod +x bin/dpf
+
+# Verify it works
+./bin/dpf --version
+```
+
+The binary path must be relative to the process working directory. The default is `./bin/dpf`.
+
+<Warning>
+If `bin/dpf` is missing or not executable, all tools that depend on it (`optimize_images`, `generate_favicon`, all image/video/audio tools) return a structured JSON error: `{"error": "..."}`. The MCP server does not crash.
+</Warning>
+
+## Building dpf from source
+
+If you need to recompile for a different platform (requires Rust toolchain):
+
+```bash
+# Dynamic binary (links against system libraries)
+make build-rust
+
+# Static binary (no system dependencies, recommended for distribution)
+make build-rust-static
+# Output: rust-imgproc/target/x86_64-unknown-linux-musl/release/dpf
+# Copy the output to bin/dpf manually after build
+```
+
+## Client types
+
+The bridge provides two client types. Choose based on your use case:
+
+<Tabs>
+  <Tab title="StreamClient (recommended)">
+    `StreamClient` launches the Rust process **once** and keeps it alive for the duration of the server session. All subsequent operations reuse the same stdin/stdout pipes.
+
+    - Saves approximately **5 ms overhead** per operation vs. one-shot (no process spawn per call)
+    - Goroutine-safe — a `sync.Mutex` serializes concurrent `Execute` calls
+    - Used by the MCP server for all media tools
+
+    ```go
+    import "devforge-mcp/internal/dpf"
+
+    // Initialize once at server startup
+    sc, err := dpf.NewStreamClient("./bin/dpf")
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer sc.Close()
+
+    // Execute jobs — safe to call from multiple goroutines
+    result, err := sc.Execute(&dpf.ResizeJob{
+        Operation: "resize",
+        Input:     "uploads/photo.jpg",
+        OutputDir: "public/img",
+        Widths:    []uint32{320, 640, 1280},
+    })
+    if err != nil {
+        // structured error, server continues running
+        return fmt.Errorf("resize failed: %w", err)
+    }
+    ```
+
+    **Lifecycle:**
+    1. Call `dpf.NewStreamClient("./bin/dpf")` — starts the Rust process with `--stream` flag
+    2. Call `sc.Execute(job)` for each operation — sends JSON + newline, reads JSON response line
+    3. Call `sc.Close()` on shutdown — closes stdin pipe, waits for process to exit
+  </Tab>
+  <Tab title="Client (one-shot)">
+    `Client` spawns a fresh Rust process for each operation and terminates it when done. Simpler for scripts or low-frequency use cases.
+
+    ```go
+    import "devforge-mcp/internal/dpf"
+
+    client := dpf.NewClient("./bin/dpf")
+    client.SetTimeout(60 * time.Second)
+
+    // Each call spawns and kills a new process
+    result, err := client.Resize(ctx, "uploads/photo.jpg", "public/img", []uint32{320, 640, 1280})
+
+    result, err = client.VideoTranscode(ctx, &dpf.VideoTranscodeJob{
+        Operation: "video_transcode",
+        Input:     "video.mp4",
+        Output:    "video.webm",
+        Codec:     "vp9",
+    })
+    ```
+
+    Use `Client` only for tooling scripts, one-off operations, or test helpers. For any server workload, prefer `StreamClient`.
+  </Tab>
+</Tabs>
+
+## Communication protocol
+
+Both client types communicate with the Rust binary via JSON over stdin/stdout:
+
+- **One-shot (`Client`):** passes the job as a CLI argument: `dpf process --job '<json>'`
+- **Streaming (`StreamClient`):** writes one JSON line per job to stdin; reads one JSON line per result from stdout
+
+The `JobResult` struct returned by both clients:
+
+```go
+type JobResult struct {
+    Success   bool             `json:"success"`
+    Operation string           `json:"operation"`
+    Outputs   []OutputFile     `json:"outputs"`
+    ElapsedMs uint64           `json:"elapsed_ms"`
+    Metadata  *json.RawMessage `json:"metadata,omitempty"`
+}
+
+type OutputFile struct {
+    Path       string  `json:"path"`
+    Format     string  `json:"format"`
+    Width      uint32  `json:"width"`
+    Height     uint32  `json:"height"`
+    SizeBytes  uint64  `json:"size_bytes"`
+    DataBase64 *string `json:"data_base64,omitempty"`
+}
+```
+
+## Job types
+
+<Tabs>
+  <Tab title="Images">
+    All image jobs are defined in `internal/dpf/image_job.go` and `internal/dpf/dpf.go`.
+
+    | Job type | `operation` value | Use case |
+    |----------|-------------------|----------|
+    | `ResizeJob` | `"resize"` | Generate responsive image variants at multiple widths or by percentage |
+    | `OptimizeJob` | `"optimize"` | Compress PNG/JPEG and optionally generate WebP variants |
+    | `ConvertJob` | `"convert"` | Format conversion — SVG→WebP, PNG→AVIF, JPEG→WebP, etc. |
+    | `FaviconJob` | `"favicon"` | Full favicon pack (ICO, PNG, SVG) from SVG/PNG source |
+    | `SpriteJob` | `"sprite"` | Sprite sheet + CSS from multiple input images |
+    | `PlaceholderJob` | `"placeholder"` | LQIP, dominant color, or CSS gradient placeholder |
+    | `CropJob` | `"crop"` | Crop to specific x/y/width/height |
+    | `RotateJob` | `"rotate"` | Rotation and horizontal/vertical flip |
+    | `WatermarkJob` | `"watermark"` | Text or image watermark with position and opacity |
+    | `AdjustJob` | `"adjust"` | Brightness, contrast, saturation, blur, sharpen |
+    | `QualityJob` | `"quality"` | Binary search to hit a target file size in KB |
+    | `SrcsetJob` | `"srcset"` | Responsive srcset variants for `<img srcset>` |
+    | `ExifJob` | `"exif"` | EXIF strip, preserve, extract, or auto-orient |
+    | `PaletteJob` | `"palette"` | Reduce colors or extract dominant palette |
+
+    Example — responsive resize with `StreamClient`:
+
+    ```go
+    result, err := sc.Execute(&dpf.ResizeJob{
+        Operation: "resize",
+        Input:     "assets/hero.jpg",
+        OutputDir: "public/img",
+        Widths:    []uint32{320, 640, 960, 1280},
+        Format:    ptr("webp"),
+        Quality:   ptr(uint8(85)),
+        LinearRGB: true,
+    })
+    ```
+  </Tab>
+  <Tab title="Video">
+    Video operations require **FFmpeg 6.0+** to be installed on the system. All video jobs are defined in `internal/dpf/video_job.go`.
+
+    | Job type | `operation` value | Use case |
+    |----------|-------------------|----------|
+    | `VideoTranscodeJob` | `"video_transcode"` | Transcode to a different codec (H.264, VP9, AV1, etc.) |
+    | `VideoResizeJob` | `"video_resize"` | Resize video while maintaining aspect ratio |
+    | `VideoTrimJob` | `"video_trim"` | Extract a time range from a video file |
+    | `VideoThumbnailJob` | `"video_thumbnail"` | Extract a single frame as an image |
+    | `VideoProfileJob` | `"video_profile"` | Apply a web-optimized encoding profile |
+
+    Example — transcode to WebM with VP9:
+
+    ```go
+    result, err := sc.Execute(&dpf.VideoTranscodeJob{
+        Operation: "video_transcode",
+        Input:     "recordings/demo.mp4",
+        Output:    "public/video/demo.webm",
+        Codec:     "vp9",
+        Bitrate:   "1M",
+    })
+    ```
+
+    <Warning>
+    FFmpeg must be installed and available in `PATH`. Install with:
+
+    ```bash
+    # Linux
+    sudo apt install ffmpeg
+
+    # macOS
+    brew install ffmpeg
+    ```
+    </Warning>
+  </Tab>
+  <Tab title="Audio">
+    Audio operations also require **FFmpeg**. All audio jobs are defined in `internal/dpf/audio_job.go`.
+
+    | Job type | `operation` value | Use case |
+    |----------|-------------------|----------|
+    | `AudioTranscodeJob` | `"audio_transcode"` | Convert between audio formats (MP3, AAC, OGG, FLAC, etc.) |
+    | `AudioTrimJob` | `"audio_trim"` | Trim audio by start/end timestamps |
+    | `AudioNormalizeJob` | `"audio_normalize"` | Normalize loudness to a target LUFS level |
+    | `AudioSilenceTrimJob` | `"audio_silence_trim"` | Remove leading and/or trailing silence |
+
+    Example — normalize loudness to -14 LUFS (Spotify standard):
+
+    ```go
+    result, err := sc.Execute(&dpf.AudioNormalizeJob{
+        Operation:  "audio_normalize",
+        Input:      "audio/podcast.mp3",
+        Output:     "audio/podcast_normalized.mp3",
+        TargetLUFS: -14.0,
+    })
+    ```
+  </Tab>
+</Tabs>
+
+## MCP server integration pattern
+
+```go
+type MCPServer struct {
+    dpf *dpf.StreamClient
+    // ... other fields
+}
+
+func NewMCPServer(binaryPath string) (*MCPServer, error) {
+    sc, err := dpf.NewStreamClient(binaryPath)
+    if err != nil {
+        // dpf missing — server still starts, tools return structured errors
+        return nil, fmt.Errorf("failed to start dpf: %w", err)
+    }
+    return &MCPServer{dpf: sc}, nil
+}
+
+func (s *MCPServer) Shutdown() {
+    s.dpf.Close()
+}
+
+// Handler for the optimize_images MCP tool
+func (s *MCPServer) handleOptimizeImages(ctx context.Context, params json.RawMessage) (any, error) {
+    var req struct {
+        Paths     []string `json:"paths"`
+        OutputDir string   `json:"output_dir"`
+    }
+    if err := json.Unmarshal(params, &req); err != nil {
+        return nil, err
+    }
+
+    result, err := s.dpf.Execute(&dpf.OptimizeJob{
+        Operation: "optimize",
+        Inputs:    req.Paths,
+        OutputDir: &req.OutputDir,
+        AlsoWebp:  true,
+    })
+    if err != nil {
+        return nil, fmt.Errorf("optimization failed: %w", err)
+    }
+    return result, nil
+}
+```
+
+## Error handling
+
+All errors from the bridge are returned as Go errors — they are never panics. If the `bin/dpf` binary is missing, `NewStreamClient` returns an error at startup. Tool handlers catch this and return structured JSON to the MCP client:
+
+```json
+{"error": "dpf: failed to start process: exec: ./bin/dpf: no such file or directory"}
+```
+
+The MCP server continues running normally; only tools that depend on `bin/dpf` are affected.
+
+## Adding a new job type
+
+To add support for a new dpf operation:
+
+1. Add a new struct in `internal/dpf/image_job.go` (or `video_job.go` / `audio_job.go`) implementing the `Job` interface.
+2. The Rust binary must support the new `operation` value in its dispatcher.
+3. Create the MCP tool handler in `internal/tools/` using `s.Imgproc.Execute(job)`.
+4. Register the tool in `cmd/devforge-mcp/main.go`.
+
+See [Adding a tool](/guides/adding-a-tool) for the full walkthrough.

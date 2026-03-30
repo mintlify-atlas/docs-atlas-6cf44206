@@ -1,0 +1,188 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "DevForge MCP",
+  "projectDescription": "A Go-based MCP server and CLI/TUI toolkit that acts as a transversal intelligence layer across the software development lifecycle, exposing tools for UI design, multimedia processing, cryptography, and 48+ developer utilities via the MCP stdio transport.",
+  "theme": "aspen",
+  "primaryColor": "#94cb04",
+  "lightColor": "#545454",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Connect to AI Clients",
+            "pages": [
+              "connect/overview",
+              "connect/claude-code",
+              "connect/vscode",
+              "connect/claude-desktop"
+            ]
+          },
+          {
+            "group": "CLI & TUI",
+            "pages": [
+              "cli/overview",
+              "cli/configuration"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/database",
+              "architecture/dpf-bridge"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/adding-a-tool",
+              "guides/semantic-search",
+              "guides/homebrew-release"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Tools Reference",
+        "groups": [
+          {
+            "group": "UI & Design",
+            "pages": [
+              "tools/ui-design/analyze-layout",
+              "tools/ui-design/suggest-layout",
+              "tools/ui-design/manage-tokens",
+              "tools/ui-design/patterns",
+              "tools/ui-design/color-palettes"
+            ]
+          },
+          {
+            "group": "Media Processing",
+            "pages": [
+              "tools/media/images",
+              "tools/media/video",
+              "tools/media/audio",
+              "tools/media/generate-ui-image"
+            ]
+          },
+          {
+            "group": "Developer Utilities",
+            "pages": [
+              "tools/utilities/text-encoding",
+              "tools/utilities/data-format",
+              "tools/utilities/cryptography",
+              "tools/utilities/http-networking",
+              "tools/utilities/date-time",
+              "tools/utilities/file-archive",
+              "tools/utilities/frontend",
+              "tools/utilities/backend",
+              "tools/utilities/code"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "MCP stdio transport server — works with Claude, VS Code Copilot, OpenCode, Cursor, and any MCP-compatible AI client",
+    "48 stateless developer utility tools covering text encoding, data format, cryptography, HTTP, date/time, file operations, frontend math, backend helpers, and code formatting",
+    "Multimedia processing via DevPixelForge (Rust engine) — image optimization, conversion, video transcoding, audio normalization, favicon generation",
+    "UI/design system management with SQLite-backed pattern store, FTS5 full-text search, and optional Ollama vector embeddings",
+    "Layout analysis and generation for Tailwind CSS v4 and plain CSS across Vite, Astro, Next.js, SvelteKit, Nuxt, and Vanilla",
+    "AI image generation via Google Gemini API (wireframes, mockups, illustrations)",
+    "Interactive CLI/TUI built with Bubble Tea for browsing patterns, auditing layouts, and managing configuration",
+    "Homebrew distribution for Linux and macOS with automated CI release pipeline"
+  ],
+  "publicApiSurface": [
+    "analyze_layout",
+    "suggest_layout",
+    "manage_tokens",
+    "store_pattern",
+    "list_patterns",
+    "suggest_color_palettes",
+    "optimize_images",
+    "generate_favicon",
+    "generate_ui_image",
+    "image_resize",
+    "image_crop",
+    "image_rotate",
+    "image_watermark",
+    "image_adjust",
+    "image_quality",
+    "image_srcset",
+    "image_exif",
+    "image_convert",
+    "image_placeholder",
+    "image_palette",
+    "image_sprite",
+    "video_transcode",
+    "video_resize",
+    "video_trim",
+    "video_thumbnail",
+    "video_profile",
+    "audio_transcode",
+    "audio_trim",
+    "audio_normalize",
+    "audio_silence_trim",
+    "configure_gemini",
+    "ui2md",
+    "text_escape",
+    "text_slug",
+    "text_uuid",
+    "text_base64",
+    "text_url_encode",
+    "text_normalize",
+    "text_case",
+    "data_json_format",
+    "data_yaml_convert",
+    "data_csv_convert",
+    "data_jsonpath",
+    "data_schema_validate",
+    "data_diff",
+    "crypto_hash",
+    "crypto_hmac",
+    "crypto_jwt",
+    "crypto_password",
+    "crypto_keygen",
+    "crypto_random",
+    "crypto_mask",
+    "http_request",
+    "http_curl_convert",
+    "http_webhook_replay",
+    "http_signed_url",
+    "http_url_parse",
+    "time_convert",
+    "time_diff",
+    "time_cron",
+    "time_date_range",
+    "file_checksum",
+    "file_archive",
+    "file_diff",
+    "file_line_endings",
+    "file_hex_view",
+    "frontend_color",
+    "frontend_css_unit",
+    "frontend_breakpoint",
+    "frontend_regex",
+    "frontend_locale_format",
+    "frontend_icu_format",
+    "backend_sql_format",
+    "backend_conn_string",
+    "backend_log_parse",
+    "backend_env_inspect",
+    "backend_mq_payload",
+    "code_format",
+    "code_metrics",
+    "code_template"
+  ]
+}

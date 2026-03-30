@@ -1,0 +1,269 @@
+---
+title: "Audio Tools"
+description: "Reference for all audio processing tools powered by the DevPixelForge Rust engine and FFmpeg."
+keywords: ["audio", "transcode", "trim", "normalize", "silence", "lufs", "mp3", "aac", "opus", "ffmpeg"]
+---
+
+All audio tools require both the `bin/dpf` binary (DevPixelForge) and **FFmpeg 6.0 or later** installed on the system. The Go bridge dispatches audio jobs to the Rust engine, which delegates codec work to FFmpeg.
+
+<Warning>
+  Both `bin/dpf` and `ffmpeg` must be present and executable. If either is missing, the tool returns a structured JSON error — the MCP server does not crash.
+</Warning>
+
+<Note>
+  The `bin/dpf` binary must be located at `./bin/dpf` relative to the server's working directory. Ensure it is executable with `chmod +x bin/dpf`.
+</Note>
+
+---
+
+<AccordionGroup>
+
+<Accordion title="audio_transcode">
+
+Convert an audio file between formats. Supports all common web and production audio codecs.
+
+**Supported codecs**
+
+| Value | Format | Common use |
+|-------|--------|------------|
+| `mp3` | MP3 | Universal browser compatibility |
+| `aac` | AAC / M4A | iOS, Safari, streaming |
+| `opus` | Opus / OGG | WebRTC, modern web (lowest bitrate at quality) |
+| `vorbis` | Ogg Vorbis | Open-source streaming |
+| `flac` | FLAC | Lossless archival |
+| `wav` | PCM WAV | Uncompressed, maximum compatibility |
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source audio file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the transcoded output file. The file extension determines the container format (e.g., `.mp3`, `.m4a`, `.ogg`).
+</ParamField>
+
+<ParamField body="codec" type="string" required>
+  Target audio codec. Accepted values: `mp3`, `aac`, `opus`, `vorbis`, `flac`, `wav`.
+</ParamField>
+
+<ParamField body="bitrate" type="string">
+  Target bitrate (e.g., `"128k"`, `"192k"`, `"320k"`). If omitted, FFmpeg uses the codec's default.
+</ParamField>
+
+<ParamField body="sample_rate" type="number">
+  Output sample rate in Hz (e.g., `44100`, `48000`). Defaults to the source sample rate.
+</ParamField>
+
+<ParamField body="channels" type="number">
+  Number of output channels: `1` (mono) or `2` (stereo). Defaults to the source channel count.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the transcode completed.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the transcoded output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "audio/recording.wav",
+  "output": "public/audio/recording.mp3",
+  "codec": "mp3",
+  "bitrate": "192k",
+  "sample_rate": 44100,
+  "channels": 2
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/audio/recording.mp3",
+  "elapsed_ms": 1840
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="audio_trim">
+
+Extract a segment from an audio file by specifying start and end times in seconds. The output contains only the selected range.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source audio file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the trimmed output file.
+</ParamField>
+
+<ParamField body="start" type="number" required>
+  Start time in seconds (non-negative floating-point). For example, `10.5` starts at 10.5 seconds.
+</ParamField>
+
+<ParamField body="end" type="number" required>
+  End time in seconds. Must be greater than `start`.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the trim succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the trimmed output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+<Tip>
+  To express timestamps in HH:MM:SS, convert to seconds: `01:30:00` = `5400.0`.
+</Tip>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "audio/full-interview.mp3",
+  "output": "public/audio/clip.mp3",
+  "start": 120.0,
+  "end": 245.5
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/audio/clip.mp3",
+  "elapsed_ms": 620
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="audio_normalize">
+
+Normalize audio loudness to a target Integrated Loudness (LUFS) level using FFmpeg's `loudnorm` filter. This is the standard approach for meeting platform loudness requirements.
+
+**Recommended target levels**
+
+| Platform | Target LUFS | Standard |
+|----------|-------------|---------|
+| Spotify, Apple Music, YouTube | `-14 LUFS` | Streaming |
+| EBU R128 (broadcast) | `-23 LUFS` | Broadcast |
+| Podcast (general) | `-16 LUFS` | Podcast |
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source audio file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the normalized output file.
+</ParamField>
+
+<ParamField body="target_lufs" type="number" required>
+  Target integrated loudness in LUFS (e.g., `-14.0` for streaming, `-23.0` for broadcast). Negative values are expected — LUFS is measured on a logarithmic scale below 0.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether normalization succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the normalized output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input — streaming target
+{
+  "input": "audio/podcast-raw.mp3",
+  "output": "public/audio/podcast-normalized.mp3",
+  "target_lufs": -14.0
+}
+```
+
+```json Input — broadcast target
+{
+  "input": "audio/broadcast-raw.wav",
+  "output": "public/audio/broadcast-normalized.wav",
+  "target_lufs": -23.0
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/audio/podcast-normalized.mp3",
+  "elapsed_ms": 2150
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="audio_silence_trim">
+
+Remove leading and/or trailing silence from an audio file. A region is classified as silence when its level falls below `threshold_db` and lasts for at least `min_silence_duration` seconds.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source audio file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the silence-trimmed output file.
+</ParamField>
+
+<ParamField body="threshold_db" type="number" default="-50.0">
+  Silence detection threshold in dBFS. Samples below this level are considered silent. Common values: `-50.0` (very quiet only), `-40.0` (typical background noise), `-30.0` (aggressive trim).
+</ParamField>
+
+<ParamField body="min_silence_duration" type="number" default="0.5">
+  Minimum duration in seconds that a region must be below the threshold to be removed. Prevents removing very short inter-syllable gaps.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the silence trim succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the trimmed output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "audio/voice-recording.wav",
+  "output": "public/audio/voice-trimmed.wav",
+  "threshold_db": -40.0,
+  "min_silence_duration": 0.3
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/audio/voice-trimmed.wav",
+  "elapsed_ms": 480
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+</AccordionGroup>

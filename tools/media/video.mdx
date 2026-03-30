@@ -1,0 +1,309 @@
+---
+title: "Video Tools"
+description: "Reference for all video processing tools powered by the DevPixelForge Rust engine and FFmpeg."
+keywords: ["video", "transcode", "resize", "trim", "thumbnail", "h264", "h265", "vp9", "av1", "ffmpeg"]
+---
+
+All video tools require both the `bin/dpf` binary (DevPixelForge) and **FFmpeg 6.0 or later** installed on the system. The Go bridge (`internal/dpf`) dispatches video jobs to the Rust engine, which shells out to FFmpeg for codec operations.
+
+<Warning>
+  Both `bin/dpf` and `ffmpeg` must be present and executable. If either is missing, the tool returns a structured JSON error — the MCP server does not crash.
+</Warning>
+
+<Note>
+  The `bin/dpf` binary must be located at `./bin/dpf` relative to the server's working directory. Ensure it is executable with `chmod +x bin/dpf`.
+</Note>
+
+---
+
+<AccordionGroup>
+
+<Accordion title="video_transcode">
+
+Transcode a video file to a different codec. Useful for converting legacy footage to modern web-friendly formats.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source video file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the transcoded output file. The file extension determines the container format (e.g., `.mp4`, `.webm`).
+</ParamField>
+
+<ParamField body="codec" type="string" required>
+  Target video codec. Accepted values: `h264`, `h265`, `vp8`, `vp9`, `av1`.
+</ParamField>
+
+<ParamField body="bitrate" type="string">
+  Target video bitrate (e.g., `"2M"` for 2 Mbps). If omitted, the codec's default CRF-based rate control is used.
+</ParamField>
+
+<ParamField body="preset" type="string">
+  Encoding speed preset (e.g., `"fast"`, `"medium"`, `"slow"`). Slower presets produce smaller files at the same quality.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the transcode completed successfully.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the transcoded output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "footage/raw-clip.mov",
+  "output": "public/video/clip.mp4",
+  "codec": "h264",
+  "preset": "fast"
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/video/clip.mp4",
+  "elapsed_ms": 8420
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="video_resize">
+
+Resize a video while preserving aspect ratio. Provide `width`, `height`, or both. When only one dimension is given, the other is computed to maintain the original ratio.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source video file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the resized output file.
+</ParamField>
+
+<ParamField body="width" type="number">
+  Target width in pixels. Must be even (FFmpeg requirement for most codecs). At least one of `width` or `height` is required.
+</ParamField>
+
+<ParamField body="height" type="number">
+  Target height in pixels. Must be even. At least one of `width` or `height` is required.
+</ParamField>
+
+<ParamField body="maintain_aspect" type="boolean" default="true">
+  Preserve the original aspect ratio. When `true` and only one dimension is specified, the other is calculated automatically.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the resize succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the resized output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "footage/clip-4k.mp4",
+  "output": "public/video/clip-1080p.mp4",
+  "width": 1920,
+  "height": 1080,
+  "maintain_aspect": true
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/video/clip-1080p.mp4",
+  "elapsed_ms": 12340
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="video_trim">
+
+Extract a time range from a video. Start and end are specified as seconds (floating-point). The output contains only the selected segment re-encoded into a new file.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source video file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the trimmed output file.
+</ParamField>
+
+<ParamField body="start" type="number" required>
+  Start time in seconds (non-negative). For example, `30.5` starts at 30.5 seconds.
+</ParamField>
+
+<ParamField body="end" type="number" required>
+  End time in seconds. Must be greater than `start`.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the trim succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the trimmed output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+<Tip>
+  To trim using HH:MM:SS notation, convert to seconds first: `01:30:00` = `5400.0`.
+</Tip>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "footage/interview.mp4",
+  "output": "public/video/highlight.mp4",
+  "start": 45.0,
+  "end": 120.5
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/video/highlight.mp4",
+  "elapsed_ms": 3210
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="video_thumbnail">
+
+Extract a single frame from a video and save it as an image. The frame is selected by a timestamp string. Useful for generating preview images for video players and OG tags.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source video file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the extracted frame image.
+</ParamField>
+
+<ParamField body="timestamp" type="string" required>
+  Timestamp of the frame to extract. Accepts seconds as a decimal string (e.g., `"30.5"`) or a percentage of total duration (e.g., `"25%"`).
+</ParamField>
+
+<ParamField body="format" type="string" default="png">
+  Output image format: `png`, `jpeg`, or `webp`.
+</ParamField>
+
+<ParamField body="quality" type="number">
+  Image compression quality (1–100). Applies to `jpeg` and `webp` formats.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the frame was extracted.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the extracted frame image.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "footage/promo.mp4",
+  "output": "public/thumbnails/promo-thumb.jpg",
+  "timestamp": "25%",
+  "format": "jpeg",
+  "quality": 90
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/thumbnails/promo-thumb.jpg",
+  "elapsed_ms": 540
+}
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="video_profile">
+
+Encode a video using a predefined web-optimized profile. Profiles bundle codec, resolution, bitrate, and preset settings tuned for streaming delivery.
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Path to the source video file.
+</ParamField>
+
+<ParamField body="output" type="string" required>
+  Path for the profile-encoded output file.
+</ParamField>
+
+<ParamField body="profile" type="string" required>
+  Encoding profile to apply:
+
+  | Value | Description |
+  |-------|-------------|
+  | `web-sd` | Standard definition (480p), H.264, optimized for low-bandwidth delivery. |
+  | `web-hd` | High definition (1080p), H.264, balanced quality and file size for streaming. |
+  | `web-4k` | 4K UHD, H.265/HEVC, high-quality for modern browsers and displays. |
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="success" type="boolean">Whether the profile encoding succeeded.</ResponseField>
+<ResponseField name="output_path" type="string">Path to the encoded output file.</ResponseField>
+<ResponseField name="elapsed_ms" type="number">Processing time in milliseconds.</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "input": "footage/raw-promo.mov",
+  "output": "public/video/promo-hd.mp4",
+  "profile": "web-hd"
+}
+```
+
+```json Output
+{
+  "success": true,
+  "output_path": "public/video/promo-hd.mp4",
+  "elapsed_ms": 24600
+}
+```
+
+</CodeGroup>
+
+<Tip>
+  Use `web-sd` for background videos and animations where quality is secondary. Use `web-hd` for hero sections and product demos. Use `web-4k` only when the target audience has high-bandwidth connections and 4K displays.
+</Tip>
+
+</Accordion>
+
+</AccordionGroup>

@@ -1,0 +1,157 @@
+---
+title: 'Configuration'
+description: 'Config file location, all fields, environment variable override, hot-reload behavior, and how to create the file from scratch.'
+keywords: ['configuration', 'config', 'gemini', 'ollama', 'api key', 'devforge']
+---
+
+Both the MCP server and the CLI/TUI read from the same JSON config file. Changes made in the [Settings view](/cli/overview#settings) or via the [`configure_gemini`](/tools/ui-design/manage-tokens) MCP tool are written back to this file automatically.
+
+## File location
+
+```
+~/.config/devforge/config.json
+```
+
+Override the path at runtime with the `DEV_FORGE_CONFIG` environment variable:
+
+```bash
+DEV_FORGE_CONFIG=/path/to/custom/config.json devforge-mcp
+```
+
+<Note>
+If the file does not exist, the CLI creates it automatically when you save settings for the first time. The file is always written with `0600` permissions (owner read/write only).
+</Note>
+
+## Creating the config file
+
+```bash
+mkdir -p ~/.config/devforge
+cat > ~/.config/devforge/config.json <<'EOF'
+{
+  "gemini_api_key": "",
+  "ollama_url": "http://localhost:11434",
+  "embedding_model": "nomic-embed-text",
+  "image_model": "gemini-2.5-flash-image"
+}
+EOF
+chmod 600 ~/.config/devforge/config.json
+```
+
+## Full config example
+
+```json
+{
+  "gemini_api_key": "AIzaSy...",
+  "ollama_url": "http://localhost:11434",
+  "embedding_model": "nomic-embed-text",
+  "image_model": "gemini-2.5-flash-image"
+}
+```
+
+## Fields
+
+<AccordionGroup>
+  <Accordion title="gemini_api_key" icon="key">
+    **Type:** string  
+    **Default:** `""` (empty)  
+    **Required for:** `generate_ui_image`, `ui2md`
+
+    Your Google Gemini API key. Required to use the `generate_ui_image` and `ui2md` tools. If absent, those tools return a structured error — the server does not crash.
+
+    You can set or update this key without editing the file manually:
+    - From the CLI: open **Settings** and enter the key in the masked input field.
+    - From an MCP client: call the `configure_gemini` tool with `{ "api_key": "AIza..." }`.
+
+    Both methods hot-reload the key into the running process immediately. No restart required.
+  </Accordion>
+
+  <Accordion title="ollama_url" icon="server">
+    **Type:** string  
+    **Default:** `"http://localhost:11434"`
+
+    The base URL of your local Ollama instance. Used by the embedding client to generate vector embeddings for semantic search.
+
+    If Ollama is not running or not reachable at this URL, the server degrades silently to FTS5 keyword search. No error is raised at startup.
+
+    To use a remote Ollama instance:
+
+    ```json
+    {
+      "ollama_url": "http://192.168.1.100:11434"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="embedding_model" icon="brain">
+    **Type:** string  
+    **Default:** `"nomic-embed-text"`
+
+    The Ollama model used to generate 768-dimensional `F32_BLOB` embeddings for patterns and architectures. The default `nomic-embed-text` produces 768-dimension vectors compatible with the vector ANN indexes in the database.
+
+    To change the model:
+
+    ```bash
+    ollama pull mxbai-embed-large
+    ```
+
+    Then update config:
+
+    ```json
+    {
+      "embedding_model": "mxbai-embed-large"
+    }
+    ```
+
+    <Warning>
+    Changing the embedding model after patterns have been stored will make existing embeddings incompatible. Run a full backfill after switching models.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="image_model" icon="image">
+    **Type:** string  
+    **Default:** `"gemini-2.5-flash-image"`
+
+    The Gemini model used by `generate_ui_image`. The default is `gemini-2.5-flash-image`. You can switch to another Gemini vision model if needed:
+
+    ```json
+    {
+      "image_model": "gemini-2.0-flash-exp-image-generation"
+    }
+    ```
+
+    This field is read on each `generate_ui_image` call, so changing it takes effect immediately without restart.
+  </Accordion>
+</AccordionGroup>
+
+## Hot-reload
+
+The `gemini_api_key` field supports hot-reload: the running server updates the key in memory via `sync.RWMutex` without restarting.
+
+<Steps>
+  <Step title="Call configure_gemini from an MCP client">
+    ```json
+    {
+      "api_key": "AIzaSyNewKey..."
+    }
+    ```
+  </Step>
+  <Step title="Server updates the key in memory">
+    The `mcpApp.setGeminiKey()` method acquires a write lock, updates `geminiKey`, and releases it. No process restart.
+  </Step>
+  <Step title="Key is written to disk">
+    The config file at `~/.config/devforge/config.json` is rewritten with the new key and `0600` permissions.
+  </Step>
+  <Step title="Next generate_ui_image call uses the new key">
+    The tool handler always calls `app.getGeminiKey()` under a read lock, so it picks up the updated value immediately.
+  </Step>
+</Steps>
+
+The same hot-reload path is triggered when you save settings from the CLI [Settings view](/cli/overview#settings).
+
+## Shared config between MCP server and CLI
+
+Both `devforge-mcp` and `devforge` read from the same file at startup. If you run both simultaneously (e.g., the MCP server attached to Claude Code and the TUI in a separate terminal), writes from one process are reflected in the other on the next read. For the `gemini_api_key` specifically, the in-memory value in the MCP server is updated immediately via `configure_gemini`; the CLI reads from disk on each Settings view open.
+
+<Tip>
+Set `DEV_FORGE_CONFIG` in your shell profile to point both binaries to a shared location if you want to manage multiple config profiles.
+</Tip>

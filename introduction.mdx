@@ -1,0 +1,132 @@
+---
+title: "Introduction"
+description: "DevForge MCP is a Go-based MCP stdio server and CLI/TUI toolkit that gives AI clients a rich set of developer tools across the full software development lifecycle."
+---
+
+DevForge MCP is a **Go-based [Model Context Protocol](https://modelcontextprotocol.io) server** that acts as a transversal intelligence layer across the software development lifecycle. It exposes tools for UI design, media processing, design-system management, and general developer utilities through the **MCP stdio transport**, making it accessible to any MCP-compatible AI client — Claude, VS Code Copilot, OpenCode, Cursor, and more.
+
+Built around a SQLite-backed pattern store with FTS5 full-text search and optional vector embeddings, DevForge provides specialized capabilities that work together to reduce friction at every phase: from initial architecture decisions to production-ready interfaces and optimized media assets.
+
+## The problem it solves
+
+Modern development involves repetitive, inconsistency-prone decisions: which design tokens to use, how to structure a layout for Next.js versus Astro, how to optimize images for production. Each project re-makes these decisions from scratch, accumulating design debt and diverging conventions.
+
+DevForge centralizes that knowledge in a callable tool layer — invokable by AI agents or directly from the CLI — providing:
+
+- **Structural consistency** — the same patterns and conventions across any module or project
+- **Replicable design** — production-ready palettes, tokens, and components stored and retrievable
+- **Workflow acceleration** — audits, layout generation, and asset optimization in seconds
+- **Integrated quality** — accessibility, typography, and responsiveness validation built into the flow
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="UI & Design" icon="palette" href="/tools/ui-design/analyze-layout">
+    Audit layouts for UX issues, generate scaffold code for any supported stack, manage design tokens, and generate color palettes — all adapted to Tailwind v4 or plain CSS.
+  </Card>
+  <Card title="Media processing" icon="image" href="/tools/media/images">
+    Compress and convert images, transcode video, normalize audio, and generate complete favicon packs. Powered by the DevPixelForge Rust engine with FFmpeg for video and audio.
+  </Card>
+  <Card title="Developer utilities" icon="code" href="/tools/utilities/text-encoding">
+    48 stateless, deterministic tools covering text encoding, data format conversion, cryptography, HTTP, date/time, file operations, frontend math, backend helpers, and code formatting.
+  </Card>
+  <Card title="CLI / TUI" icon="terminal" href="/cli/overview">
+    A Bubble Tea-based terminal interface for browsing patterns, launching audits, generating layouts, and configuring integrations — without leaving the terminal.
+  </Card>
+</CardGroup>
+
+## Components
+
+DevForge ships as four tightly integrated components:
+
+### `devforge-mcp` — MCP server
+
+The primary binary. Runs as an MCP stdio server, reading JSON-RPC 2.0 messages from stdin and writing responses to stdout. Your AI client spawns it as a child process — there is no HTTP server to run or port to open.
+
+Internally it initializes: config → SQLite database → optional Ollama embedder → DevPixelForge `StreamClient` → tool registry → `ServeStdio()`.
+
+### `devforge` — CLI / TUI
+
+An interactive terminal application built with [Bubble Tea](https://github.com/charmbracelet/bubbletea). Shares the same config file and SQLite database as the MCP server. Provides views for:
+
+- Browsing and searching stored patterns and architectures
+- Launching layout audits and generating new layouts
+- Optimizing images and generating favicon packs
+- Exploring color palettes
+- Configuring integrations (Gemini API key, Ollama URL) from a Settings view
+- An MCP Setup wizard that writes the correct config for OpenCode, Claude Code, and VS Code
+
+### `dpf` — DevPixelForge media engine
+
+A pre-built Rust binary that handles all image, video, and audio processing. The Go bridge (`internal/dpf`) keeps a single `StreamClient` process alive for the lifetime of the MCP server session, saving ~5 ms of process-start overhead per operation.
+
+The `dpf` binary must exist at `./bin/dpf` (relative to the working directory) and be executable. Tools that require it return a structured error if it is missing — the server does not crash.
+
+<Note>
+  FFmpeg 6.0+ is required for video and audio operations. Image-only tools work without FFmpeg.
+</Note>
+
+### `db/devforge.db` — SQLite database
+
+A SQLite database with the following tables:
+
+| Table | Purpose | Search |
+|-------|---------|--------|
+| `patterns` | UI component snippets with metadata | FTS5 + optional vector ANN |
+| `architectures` | Architecture decisions (ADRs) | FTS5 + optional vector ANN |
+| `tokens` | Design tokens by CSS mode and scope | SQL `WHERE` |
+| `audits` | Layout audit reports | SQL `WHERE` |
+| `assets` | Registry of processed assets | SQL `WHERE` |
+| `palettes` | Saved color palettes | SQL `WHERE` |
+
+FTS5 virtual tables (`patterns_fts`, `architectures_fts`) support full-text search with boolean operators and prefix matching. When Ollama is available, vector embeddings (768-dimensional, `nomic-embed-text`) enable semantic similarity search.
+
+## Supported frontend stacks
+
+The UI and design tools adapt their output to the declared stack. Every layout or design tool call includes a `stack` object with `framework` and `css_mode`.
+
+| Framework | `framework` value | Tailwind v4 | Plain CSS |
+|-----------|-------------------|:-----------:|:---------:|
+| SPA (Vite 8) | `spa-vite` | Yes | Yes |
+| Astro | `astro` | Yes | Yes |
+| Next.js | `next` | Yes | Yes |
+| SvelteKit | `sveltekit` | Yes | Yes |
+| Nuxt.js | `nuxt` | Yes | Yes |
+| Vanilla | `vanilla` | Yes | Yes |
+
+**Tailwind v4** output uses `@import "tailwindcss";` in a single CSS file with tokens in `@theme { }`, `:root`, `@property`, and `@layer` blocks. No `tailwind.config.js` is generated.
+
+**Plain CSS** output uses HTML/JSX/Svelte/Vue with scoped class names and CSS custom properties (`--color-primary`, `--spacing-md`, etc.).
+
+## System requirements
+
+| Requirement | Version | Notes |
+|-------------|---------|-------|
+| Go | 1.24+ | `CGO_ENABLED=1` required |
+| C compiler (`gcc` / `clang`) | any recent | Required by `go-sqlite3` via CGO |
+| `make` | any | Used by Makefile targets |
+| FFmpeg | 6.0+ | Required only for video and audio tools |
+| Rust toolchain | stable | Required only to recompile `dpf` from source |
+| Linux | Ubuntu 22.04+ | For Homebrew bottles; any glibc 2.17+ for source builds |
+| macOS | 12+ (Monterey) | |
+
+<Warning>
+  Plain `go build ./...` will fail. Always build with `CGO_ENABLED=1` because the SQLite driver (`go-libsql`) requires CGO. Use `CGO_ENABLED=1 go build ./...` or the provided Makefile targets.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install via Homebrew or build from source, configure the shared config file, and initialize the database.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get a working MCP tool call in under 5 minutes.
+  </Card>
+  <Card title="Connect to AI clients" icon="plug" href="/connect/overview">
+    Configure Claude Code, VS Code Copilot, OpenCode, and Claude Desktop.
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture/overview">
+    Deep-dive into the server startup sequence, database schema, and dpf bridge.
+  </Card>
+</CardGroup>

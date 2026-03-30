@@ -1,0 +1,260 @@
+---
+title: "Homebrew release pipeline"
+description: "How the DevForge CI pipeline builds, packages, and publishes a Homebrew formula on every release."
+keywords: ["homebrew", "release", "ci", "github actions", "formula", "pipeline", "devforge"]
+---
+
+DevForge uses a **dual-branch Homebrew tap strategy**: source code lives on `main`, and the Homebrew formula lives on a separate `homebrew-tap` branch. The CI pipeline on `main` handles the entire release: building the binary, creating the GitHub Release, and opening a pull request to update the formula on `homebrew-tap`.
+
+## Branch strategy
+
+| Branch | Contents |
+|--------|---------|
+| `main` | Source code, `cmd/`, `internal/`, `.github/workflows/homebrew.yml` |
+| `homebrew-tap` | Formula only: `Formula/devforge.rb`, `README.md`, `LICENSE`, `RELEASE_PROCESS.md` |
+| `update-vX.X.X` | Temporary feature branch per release; the PR source |
+
+The formula is never pushed directly to `homebrew-tap`. Each release creates a short-lived `update-vX.X.X` branch, opens a PR from that branch to `homebrew-tap`, and the PR is merged by a maintainer (or automatically, if auto-merge is enabled).
+
+## File layout
+
+```
+.github/workflows/
+└── homebrew.yml           # CI pipeline (on main branch)
+
+homebrew-tap/              # Checkout of the homebrew-tap branch
+├── Formula/
+│   └── devforge.rb        # Generated Homebrew formula
+├── README.md
+├── LICENSE
+└── RELEASE_PROCESS.md
+```
+
+The `homebrew-tap/` directory is not present in the working tree on `main`. It is checked out during CI using `actions/checkout` with `path: homebrew-tap` and `ref: homebrew-tap`.
+
+## CI pipeline
+
+The workflow has three jobs that run sequentially:
+
+```
+┌──────────────────────┐
+│   prepare-release    │  Creates GitHub Release, outputs upload_url
+└──────────┬───────────┘
+           │
+           ▼
+┌──────────────────────┐
+│    build-linux       │  Compiles binary, uploads tarball to release
+└──────────┬───────────┘
+           │
+           ▼
+┌──────────────────────────────────────────────────────┐
+│  update-formula                                      │
+│  ├── Checkout homebrew-tap branch → homebrew-tap/    │
+│  ├── Download release assets                         │
+│  ├── Compute sha256 checksums                        │
+│  ├── Write Formula/devforge.rb                       │
+│  ├── git checkout -b "update-vX.X.X"                 │
+│  ├── git commit + git push origin --force            │
+│  └── gh pr create --base homebrew-tap                │
+│                   --head update-vX.X.X               │
+└──────────────────────────────────────────────────────┘
+```
+
+### Required workflow permissions
+
+The workflow file must declare these permissions at the top level:
+
+```yaml
+permissions:
+  contents: write       # git push and release asset uploads
+  pull-requests: write  # gh pr create
+```
+
+## Triggering a release
+
+You can trigger a release in two ways:
+
+<Tabs>
+  <Tab title="Manual workflow dispatch">
+    ```bash
+    gh workflow run homebrew.yml \
+      -f version=v1.0.1 \
+      --repo GustavoGutierrez/devforge-mcp
+    ```
+
+    The `version` input is used to tag the release, name the binaries, and generate the formula URL and checksum.
+  </Tab>
+  <Tab title="GitHub Release event">
+    The workflow also listens to `release: published`. Create a GitHub Release with a `vX.X.X` tag and the pipeline starts automatically.
+
+    ```bash
+    gh release create v1.0.1 \
+      --title "DevForge MCP v1.0.1" \
+      --notes "Release notes here"
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  Always create the GitHub Release **inside the workflow** using the `prepare-release` job. Relying on a pre-existing release causes 403 errors when the `build-linux` job tries to upload assets. The workflow uses `softprops/action-gh-release` and `gh api` uploads, both of which require the release to have been created within the same workflow run's token scope.
+</Warning>
+
+## Formula update process
+
+The `update-formula` job runs after a successful `build-linux` and:
+
+1. Checks out the `homebrew-tap` branch into a local `homebrew-tap/` subdirectory.
+2. Downloads the release tarball and computes its `sha256` checksum.
+3. Writes a new `Formula/devforge.rb` with the updated version, URL, and checksum.
+4. Creates a feature branch named `update-vX.X.X` from within the `homebrew-tap/` directory.
+5. Commits the formula change and force-pushes to `origin`.
+6. Opens a pull request with `--base homebrew-tap --head update-vX.X.X`.
+
+```yaml
+- name: Update formula and open PR
+  working-directory: homebrew-tap
+  env:
+    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  run: |
+    git checkout -b "update-${{ inputs.version }}"
+    git add Formula/devforge.rb
+    git commit -m "Update devforge to ${{ inputs.version }}"
+    git push origin "update-${{ inputs.version }}" --force
+    gh pr create \
+      --base homebrew-tap \
+      --head "update-${{ inputs.version }}" \
+      --title "Update devforge to ${{ inputs.version }}" \
+      --body "Automated formula update."
+```
+
+## Homebrew formula structure
+
+The CI generates `Formula/devforge.rb` using this structure:
+
+```ruby
+class Devforge < Formula
+  desc "DevForge MCP Server + CLI"
+  homepage "https://github.com/GustavoGutierrez/devforge-mcp"
+  url "https://github.com/GustavoGutierrez/devforge-mcp/archive/refs/tags/vX.X.X.tar.gz"
+  sha256 "<source-tarball-sha256>"
+  license "MIT"
+
+  on_linux do
+    on_arm64 do
+      url "https://github.com/GustavoGutierrez/devforge-mcp/releases/download/vX.X.X/devforge-vX.X.X-linux-arm64.tar.gz"
+      sha256 "<arm64-sha256>"
+    end
+    on_intel do
+      url "https://github.com/GustavoGutierrez/devforge-mcp/releases/download/vX.X.X/devforge-vX.X.X-linux-amd64.tar.gz"
+      sha256 "<amd64-sha256>"
+    end
+  end
+
+  def install
+    bin.install "devforge"
+    bin.install "devforge-mcp"
+    bin.install "bin/dpf"
+  end
+end
+```
+
+## Required GitHub repo settings
+
+Before the workflow can create PRs, you must enable this setting in the repository:
+
+**Settings → Actions → General → Workflow permissions**
+→ Select: **"Allow GitHub Actions to create and approve pull requests"**
+
+Without this, `gh pr create` fails with:
+
+> GitHub Actions is not permitted to create or approve pull requests
+
+## Installing the tap
+
+Because the repository is named `devforge-mcp` rather than `homebrew-devforge`, Homebrew's standard tap naming convention does not apply. Users must specify the URL and branch explicitly:
+
+<Tabs>
+  <Tab title="Direct install (recommended)">
+    ```bash
+    brew install https://raw.githubusercontent.com/GustavoGutierrez/devforge-mcp/homebrew-tap/Formula/devforge.rb
+    ```
+
+    No tap registration needed. Homebrew downloads and installs directly from the formula URL.
+  </Tab>
+  <Tab title="Register the tap first">
+    ```bash
+    brew tap gustavogutierrez/devforge \
+      https://github.com/GustavoGutierrez/devforge-mcp \
+      homebrew-tap
+
+    brew install devforge
+    ```
+
+    The `--custom-remote` equivalent is handled by passing the URL and branch as positional arguments to `brew tap`.
+  </Tab>
+</Tabs>
+
+## Anti-patterns
+
+Avoid these common mistakes when modifying the release workflow:
+
+| Anti-pattern | Symptom | Fix |
+|-------------|---------|-----|
+| Relying on a pre-existing release | `403 Resource not accessible` on asset upload | Create the release inside the `prepare-release` job |
+| Pushing formula directly to `homebrew-tap` | `No commits between homebrew-tap and homebrew-tap` PR error | Always use a feature branch (`update-vX.X.X`) |
+| `--head homebrew-tap/update-v1.0.1` in `gh pr create` | `Head ref must be a branch` | Use the bare branch name: `--head update-v1.0.1` |
+| `git push --force-with-lease` | `rejected (stale info)` | Use `--force` for CI branches; they are always regenerated |
+| Missing `permissions: pull-requests: write` | `Resource not accessible by integration` | Add to workflow-level `permissions:` block |
+| `working-directory:` on a `uses:` step | YAML error: `Required property is missing: run` | `working-directory` is only valid on `run:` steps |
+| Using `peter-evans/create-pull-request` with `path:` checkout | `fatal: --local can only be used inside a git repository` | Replace with `gh pr create` in a `run:` step |
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title='"Resource not accessible by integration"'>
+    This error means either:
+
+    - The workflow is missing `permissions: pull-requests: write`, or
+    - The repository setting **Actions → General → Workflow permissions** is still set to read-only.
+
+    Fix both: add the `permissions` block to the workflow file and toggle the repo setting to allow PRs.
+  </Accordion>
+
+  <Accordion title="Head sha cannot be blank or No commits between X and Y">
+    You are trying to open a PR where the head branch has no commits different from the base. This usually means:
+
+    - The `git push` step failed silently and the feature branch was never created, or
+    - The `--head` argument contains the wrong branch name (e.g., a fully-qualified remote ref instead of a bare branch name).
+
+    Check the push step output and confirm `--head update-vX.X.X` uses the bare branch name.
+  </Accordion>
+
+  <Accordion title='"GitHub Actions is not permitted to create or approve pull requests"'>
+    The repository-level setting has not been enabled. Navigate to:
+
+    **Settings → Actions → General → Workflow permissions**
+
+    and select **"Allow GitHub Actions to create and approve pull requests"**. This is separate from the workflow's `permissions:` block and must be set manually in the GitHub UI.
+  </Accordion>
+
+  <Accordion title='"fatal: --local can only be used inside a git repository"'>
+    This happens when `peter-evans/create-pull-request` is used alongside an `actions/checkout` step that uses `path:`. The action expects `.git` to be in the current directory, but with `path:` the `.git` is inside the subdirectory.
+
+    Replace `peter-evans/create-pull-request` with a `run:` step that calls `gh pr create` from inside the checked-out directory using `working-directory:`.
+  </Accordion>
+
+  <Accordion title='"Required property is missing: run"'>
+    You added `working-directory:` to a step that uses `uses:` (a GitHub Action). The `working-directory:` key is only valid on `run:` steps.
+
+    Move the directory change into the `run:` script itself: `run: cd homebrew-tap && git ...`
+  </Accordion>
+</AccordionGroup>
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install DevForge via Homebrew or from source
+  </Card>
+  <Card title="Architecture overview" icon="sitemap" href="/architecture/overview">
+    Understand the binary components and how they fit together
+  </Card>
+</CardGroup>

@@ -1,0 +1,420 @@
+---
+title: "Text & Encoding"
+description: "7 stateless tools for string transformations and encoding operations. No network calls, no database access — safe for concurrent use."
+---
+
+<Note>
+  All text and encoding tools are stateless and deterministic. Given the same inputs, they always produce the same output.
+</Note>
+
+<AccordionGroup>
+
+<Accordion title="text_escape">
+
+Escape or unescape a string for a specific syntax target: JSON, JavaScript, HTML, or SQL.
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input string to escape or unescape.
+</ParamField>
+
+<ParamField body="target" type="string" default="json">
+  Escaping target. One of: `json`, `js`, `html`, `sql`.
+</ParamField>
+
+<ParamField body="operation" type="string" default="escape">
+  Operation to perform. One of: `escape`, `unescape`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The escaped or unescaped string.
+</ResponseField>
+
+**Escape rules by target**
+
+| Target | Escape | Unescape |
+|--------|--------|---------|
+| `json` | `encoding/json` marshal without outer quotes | `json.Unmarshal` of a quoted string |
+| `html` | `html.EscapeString` (`<`, `>`, `&`, `"`, `'`) | `html.UnescapeString` |
+| `js` | backslash, double-quote, single-quote, `\n`, `\r`, `\t` | reverse substitutions |
+| `sql` | double single-quotes (`'` → `''`) | halve doubled single-quotes (`''` → `'`) |
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_escape",
+  "arguments": {
+    "text": "<script>alert('xss')</script>",
+    "target": "html",
+    "operation": "escape"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "result": "&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"
+}
+```
+
+</Accordion>
+
+<Accordion title="text_slug">
+
+Convert arbitrary text to a URL-safe slug. Handles Unicode Latin characters, removes punctuation, and applies a configurable separator.
+
+**Algorithm**
+
+1. NFC-normalize the input to pre-compose combining characters.
+2. Map common non-ASCII Latin characters to ASCII equivalents (`é` → `e`, `ü` → `u`, `ß` → `ss`).
+3. Optionally lowercase.
+4. Replace any run of non-alphanumeric characters with the separator.
+5. Trim leading/trailing separators.
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input text to slugify.
+</ParamField>
+
+<ParamField body="separator" type="string" default="-">
+  Word separator character inserted between slug segments.
+</ParamField>
+
+<ParamField body="lower" type="boolean" default="true">
+  Convert the result to lowercase.
+</ParamField>
+
+**Response**
+
+<ResponseField name="slug" type="string">
+  The URL-safe slug.
+</ResponseField>
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_slug",
+  "arguments": {
+    "text": "Héllo Wörld! 2024",
+    "separator": "-",
+    "lower": true
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "slug": "hello-world-2024"
+}
+```
+
+</Accordion>
+
+<Accordion title="text_uuid">
+
+Generate a unique identifier. Supports UUID v4, nanoid, and hex-encoded random token kinds. All kinds use `crypto/rand` for entropy.
+
+**Parameters**
+
+<ParamField body="kind" type="string" default="uuid4">
+  Identifier type. One of: `uuid4`, `nanoid`, `token`.
+</ParamField>
+
+<ParamField body="length" type="number" default="21">
+  Length of the identifier. Applies to `nanoid` and `token`. For `token`, the output is hex-encoded so the string length is `2 × length`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="value" type="string">
+  The generated identifier.
+</ResponseField>
+
+**Kind details**
+
+| Kind | Description | Example output |
+|------|-------------|----------------|
+| `uuid4` | RFC 4122 UUID v4 | `f47ac10b-58cc-4372-a567-0e02b2c3d479` |
+| `nanoid` | URL-safe string from alphabet `A-Za-z0-9_-` | `V1StGXR8_Z5jdHi6B-myT` |
+| `token` | Hex-encoded cryptographically random bytes | `a3f4b9c1d8e2f501...` |
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_uuid",
+  "arguments": {
+    "kind": "uuid4"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "value": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+}
+```
+
+<Tip>
+  Use `nanoid` when you need a compact URL-safe identifier. Use `token` when you need a raw hex token for CSRF protection or session IDs.
+</Tip>
+
+</Accordion>
+
+<Accordion title="text_base64">
+
+Encode or decode a string using Base64. Supports the standard (`A-Za-z0-9+/`) and URL-safe (`A-Za-z0-9-_`) alphabets. Decode accepts both padded and unpadded inputs.
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input string to encode or decode.
+</ParamField>
+
+<ParamField body="variant" type="string" default="standard">
+  Base64 alphabet variant. One of: `standard`, `urlsafe`.
+</ParamField>
+
+<ParamField body="operation" type="string" default="encode">
+  Operation to perform. One of: `encode`, `decode`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The Base64-encoded or decoded string.
+</ResponseField>
+
+**Variant alphabet reference**
+
+| Variant | Alphabet | Padding |
+|---------|----------|---------|
+| `standard` | `A-Za-z0-9+/` | `=` |
+| `urlsafe` | `A-Za-z0-9-_` | `=` |
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_base64",
+  "arguments": {
+    "text": "hello world",
+    "variant": "standard",
+    "operation": "encode"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "result": "aGVsbG8gd29ybGQ="
+}
+```
+
+</Accordion>
+
+<Accordion title="text_url_encode">
+
+Percent-encode or decode a URL component. Supports `query` mode (spaces as `+`) and `path` mode (spaces as `%20`).
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input string to encode or decode.
+</ParamField>
+
+<ParamField body="operation" type="string" default="encode">
+  Operation to perform. One of: `encode`, `decode`.
+</ParamField>
+
+<ParamField body="mode" type="string" default="query">
+  Encoding mode. One of: `query`, `path`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The percent-encoded or decoded string.
+</ResponseField>
+
+**Mode differences**
+
+| Mode | Space encoding | Implementation |
+|------|---------------|----------------|
+| `query` | `+` | `url.QueryEscape` / `url.QueryUnescape` |
+| `path` | `%20` | `url.PathEscape` / `url.PathUnescape` |
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_url_encode",
+  "arguments": {
+    "text": "hello world & more",
+    "operation": "encode",
+    "mode": "query"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "result": "hello+world+%26+more"
+}
+```
+
+</Accordion>
+
+<Accordion title="text_normalize">
+
+Apply one or more normalization operations to text in the specified order. Operations include whitespace trimming, newline normalization, BOM stripping, and Unicode normalization forms.
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input text to normalize.
+</ParamField>
+
+<ParamField body="operations" type="string[]" required>
+  Ordered list of operations to apply. Operations are applied sequentially.
+
+  Valid values: `trim_whitespace`, `normalize_newlines`, `strip_bom`, `nfc`, `nfd`, `nfkc`, `nfkd`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The normalized text.
+</ResponseField>
+
+**Operations reference**
+
+| Operation | Effect |
+|-----------|--------|
+| `trim_whitespace` | Remove leading and trailing whitespace |
+| `normalize_newlines` | Normalize `\r\n` and bare `\r` to `\n` |
+| `strip_bom` | Remove UTF-8 BOM (`\xef\xbb\xbf`) if present |
+| `nfc` | Unicode NFC normalization (canonical decomposition then canonical composition) |
+| `nfd` | Unicode NFD normalization (canonical decomposition) |
+| `nfkc` | Unicode NFKC normalization (compatibility decomposition then canonical composition) |
+| `nfkd` | Unicode NFKD normalization (compatibility decomposition) |
+
+**MCP call example**
+
+```json
+{
+  "tool": "text_normalize",
+  "arguments": {
+    "text": "  \r\nhello\r\n  ",
+    "operations": ["normalize_newlines", "trim_whitespace"]
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "result": "hello"
+}
+```
+
+</Accordion>
+
+<Accordion title="text_case">
+
+Convert text between naming conventions. Word boundaries are detected from spaces, underscores, hyphens, and lowercase-to-uppercase transitions (camelCase/PascalCase).
+
+**Parameters**
+
+<ParamField body="text" type="string" required>
+  Input text to convert.
+</ParamField>
+
+<ParamField body="target_case" type="string" required>
+  Target naming convention. One of: `camel`, `pascal`, `snake`, `kebab`, `screaming_snake`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The converted text.
+</ResponseField>
+
+**Convention reference**
+
+| Value | Example output |
+|-------|---------------|
+| `camel` | `helloWorldFoo` |
+| `pascal` | `HelloWorldFoo` |
+| `snake` | `hello_world_foo` |
+| `kebab` | `hello-world-foo` |
+| `screaming_snake` | `HELLO_WORLD_FOO` |
+
+<Tabs>
+  <Tab title="camelCase">
+    ```json
+    {
+      "tool": "text_case",
+      "arguments": {
+        "text": "hello world foo",
+        "target_case": "camel"
+      }
+    }
+    ```
+
+    ```json
+    { "result": "helloWorldFoo" }
+    ```
+  </Tab>
+  <Tab title="SCREAMING_SNAKE">
+    ```json
+    {
+      "tool": "text_case",
+      "arguments": {
+        "text": "helloWorldFoo",
+        "target_case": "screaming_snake"
+      }
+    }
+    ```
+
+    ```json
+    { "result": "HELLO_WORLD_FOO" }
+    ```
+  </Tab>
+  <Tab title="kebab-case">
+    ```json
+    {
+      "tool": "text_case",
+      "arguments": {
+        "text": "HelloWorldFoo",
+        "target_case": "kebab"
+      }
+    }
+    ```
+
+    ```json
+    { "result": "hello-world-foo" }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+</AccordionGroup>

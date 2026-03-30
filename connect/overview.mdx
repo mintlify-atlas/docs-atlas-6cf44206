@@ -1,0 +1,256 @@
+---
+title: 'Connecting to DevForge MCP'
+description: 'How the stdio transport works, how to find your binary and config paths, and how to connect any MCP-compatible client.'
+keywords: ['mcp', 'stdio', 'transport', 'connect', 'client', 'devforge-mcp']
+---
+
+DevForge MCP uses the **stdio transport** defined by the Model Context Protocol. There is no HTTP endpoint, no TCP socket, and no port to configure. Any MCP-compatible client that supports stdio can connect to it.
+
+<CardGroup cols={3}>
+  <Card title="Claude Code" icon="terminal" href="/connect/claude-code">
+    CLI wizard, `claude mcp add`, `.mcp.json`, or `~/.claude.json`
+  </Card>
+  <Card title="VS Code" icon="code" href="/connect/vscode">
+    GitHub Copilot MCP via `.vscode/mcp.json` or user settings
+  </Card>
+  <Card title="Claude Desktop" icon="monitor" href="/connect/claude-desktop">
+    macOS, Linux, and Windows config file setup
+  </Card>
+</CardGroup>
+
+---
+
+## How stdio transport works
+
+When you register `devforge-mcp` in an MCP client, the client:
+
+1. **Spawns** `devforge-mcp` as a child process using the binary path you provide.
+2. Exchanges **JSON-RPC 2.0 messages** over the process's stdin and stdout.
+3. Closes the pipe (and the process exits) when the session ends.
+
+Because there is no network involved, you cannot point `curl` at a host and port. To test the server manually, you pipe JSON-RPC messages directly to the binary — see [Testing from the terminal](#testing-from-the-terminal) below.
+
+---
+
+## Finding your binary path
+
+Before configuring any MCP client you need the absolute path to the `devforge-mcp` binary.
+
+### Using `which`
+
+```bash
+which devforge-mcp
+```
+
+This is the most reliable method — it uses your shell's `PATH` and returns the exact path the client needs.
+
+### Manual search
+
+```bash
+ls -la ~/.local/bin/devforge-mcp 2>/dev/null || \
+ls -la /usr/local/bin/devforge-mcp 2>/dev/null || \
+ls -la /opt/homebrew/bin/devforge-mcp 2>/dev/null || \
+ls -la /home/linuxbrew/.linuxbrew/bin/devforge-mcp 2>/dev/null
+```
+
+### Homebrew installation paths by platform
+
+| Platform | Path |
+|---|---|
+| Linux (Linuxbrew) | `/home/linuxbrew/.linuxbrew/bin/devforge-mcp` |
+| macOS Apple Silicon | `/opt/homebrew/bin/devforge-mcp` |
+| macOS Intel | `/usr/local/bin/devforge-mcp` |
+| Manual install | `~/.local/bin/devforge-mcp` |
+
+---
+
+## Finding your config path
+
+The config file holds your Gemini API key and Ollama URL. Most clients need this path too.
+
+```bash
+# Check the XDG default location
+ls -la ~/.config/devforge/config.json 2>/dev/null
+
+# Check Homebrew locations
+ls -la /home/linuxbrew/.linuxbrew/etc/devforge/config.json 2>/dev/null  # Linux
+ls -la /opt/homebrew/etc/devforge/config.json 2>/dev/null               # macOS ARM
+ls -la /usr/local/etc/devforge/config.json 2>/dev/null                  # macOS Intel
+
+# Check if the override variable is set
+echo $DEV_FORGE_CONFIG
+```
+
+### Config file priority order
+
+The server resolves its config path in this order:
+
+1. `DEV_FORGE_CONFIG` environment variable (if set)
+2. Existing Homebrew config location (auto-detected)
+3. `~/.config/devforge/config.json` (XDG default)
+
+<Tip>
+If the config file does not exist yet, create it with the minimum required structure:
+
+```bash
+mkdir -p ~/.config/devforge
+echo '{"gemini_api_key":"","ollama_url":"http://localhost:11434"}' > ~/.config/devforge/config.json
+```
+</Tip>
+
+---
+
+## Any MCP-compatible client
+
+All MCP clients that support the stdio transport use the same set of values. Use these as a reference when configuring a client not listed in the dedicated guides.
+
+| Setting | Value |
+|---|---|
+| Transport | `stdio` |
+| Command | Absolute path to the `devforge-mcp` binary |
+| Args | _(none)_ |
+| Working dir | Directory containing `./bin/dpf` (required for image tools) |
+| Env | `DEV_FORGE_CONFIG` — optional, only needed to override the default config path |
+
+<Note>
+The `DEV_FORGE_CONFIG` environment variable is optional. If you omit it, the server uses the auto-detected Homebrew path or the XDG default (`~/.config/devforge/config.json`).
+</Note>
+
+---
+
+## Testing from the terminal
+
+Because the transport is stdio, testing means piping JSON-RPC messages directly to the binary. Every message is a single-line JSON object followed by a newline.
+
+### Smoke test — initialize
+
+Send the mandatory handshake message to confirm the server starts correctly:
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}' \
+  | devforge-mcp
+```
+
+Expected response:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "protocolVersion": "2024-11-05",
+    "capabilities": { "tools": {} },
+    "serverInfo": { "name": "devforge", "version": "1.0.0" }
+  }
+}
+```
+
+### List available tools
+
+```bash
+printf '%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+  | devforge-mcp
+```
+
+### Call a tool
+
+```bash
+printf '%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"suggest_color_palettes","arguments":{"mood":"calm and professional","count":3}}}' \
+  | devforge-mcp
+```
+
+### Multi-message session
+
+The server keeps state (open database, imgproc process) for its entire lifetime. Pipe multiple newline-separated messages in a single stream for automated testing:
+
+```bash
+cat <<'EOF' | devforge-mcp | jq .
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"suggest_color_palettes","arguments":{"mood":"bold and energetic","count":2}}}
+EOF
+```
+
+---
+
+## JSON-RPC message format reference
+
+Every message sent to stdin must follow the MCP JSON-RPC 2.0 envelope:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "<method-name>",
+  "params": { }
+}
+```
+
+| Method | Purpose |
+|---|---|
+| `initialize` | Handshake — must be the first message in every session |
+| `tools/list` | Returns the full list of registered tools with their input schemas |
+| `tools/call` | Invokes a tool; `params.name` is the tool name, `params.arguments` is the input payload |
+
+<Note>
+All tool errors are returned as valid JSON-RPC responses. The error payload is inside `result.content[0].text` as `{"error":"message"}`. The server never crashes on tool-level errors.
+</Note>
+
+---
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Binary not found">
+    If your MCP client reports "command not found", the binary path in your config is incorrect.
+
+    ```bash
+    # Find the correct path
+    which devforge-mcp
+
+    # Verify it exists and is executable
+    ls -la $(which devforge-mcp)
+    ```
+
+    Update your client config with the absolute path returned by `which`.
+  </Accordion>
+
+  <Accordion title="Config not found">
+    If you see config-related errors at startup:
+
+    ```bash
+    # Check if the config file exists
+    ls -la ~/.config/devforge/config.json
+
+    # Check if the override variable is set
+    echo $DEV_FORGE_CONFIG
+
+    # Create a default config if missing
+    mkdir -p ~/.config/devforge
+    echo '{"gemini_api_key":"","ollama_url":"http://localhost:11434"}' > ~/.config/devforge/config.json
+    ```
+  </Accordion>
+
+  <Accordion title="Image tools not working">
+    Image, video, and audio tools require the `dpf` (DevPixelForge) binary to be accessible from the server's working directory.
+
+    ```bash
+    # Check if dpf exists in the expected location
+    ls -la bin/dpf
+
+    # If using Homebrew, ensure the binary is in PATH
+    export PATH="$(brew --prefix)/bin:$PATH"
+    ```
+
+    The server's working directory must contain `./bin/dpf`. If you are running the server from a project directory that does not have the binary, create a symlink:
+
+    ```bash
+    mkdir -p bin
+    ln -sf ~/.local/bin/dpf bin/dpf
+    ```
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,121 @@
+---
+title: 'VS Code (GitHub Copilot)'
+description: 'Connect DevForge MCP to VS Code GitHub Copilot using a workspace .vscode/mcp.json or the global user MCP config.'
+keywords: ['vscode', 'github copilot', 'mcp', 'devforge', 'stdio', 'mcp.json']
+---
+
+VS Code surfaces MCP servers through GitHub Copilot. You can register DevForge either at the workspace level (project-specific) or globally (available in every project). The workspace config takes precedence when both are present.
+
+---
+
+## Before you start
+
+You need the absolute path to the `devforge-mcp` binary. Run:
+
+```bash
+which devforge-mcp
+```
+
+Replace `/home/YOUR_USERNAME/.local/bin/devforge-mcp` in the examples below with the path returned by that command.
+
+---
+
+## Option 1 — Workspace config (recommended)
+
+A `.vscode/mcp.json` file scopes the MCP server to a single workspace. This is the recommended approach for project-specific setups and can be committed to the repository.
+
+<Steps>
+  <Step title="Create the .vscode directory if it does not exist">
+    ```bash
+    mkdir -p .vscode
+    ```
+  </Step>
+  <Step title="Create .vscode/mcp.json">
+    ```json
+    {
+      "servers": {
+        "devforge": {
+          "type": "stdio",
+          "command": "/home/YOUR_USERNAME/.local/bin/devforge-mcp",
+          "args": [],
+          "env": {
+            "DEV_FORGE_CONFIG": "/home/YOUR_USERNAME/.config/devforge/config.json"
+          }
+        }
+      }
+    }
+    ```
+  </Step>
+  <Step title="Reload the VS Code window">
+    Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run **Developer: Reload Window**, or close and reopen VS Code.
+  </Step>
+</Steps>
+
+<Tip>
+You can commit `.vscode/mcp.json` to your repository. Each team member only needs to update the `command` and `DEV_FORGE_CONFIG` paths to match their local installation.
+</Tip>
+
+---
+
+## Option 2 — Global user config
+
+To make DevForge available in every VS Code workspace, add it to the global MCP user settings file.
+
+Edit `~/.config/Code/User/mcp.json` (create the file if it does not exist):
+
+```json
+{
+  "servers": {
+    "devforge": {
+      "type": "stdio",
+      "command": "/home/YOUR_USERNAME/.local/bin/devforge-mcp",
+      "args": [],
+      "env": {
+        "DEV_FORGE_CONFIG": "/home/YOUR_USERNAME/.config/devforge/config.json"
+      }
+    }
+  }
+}
+```
+
+<Note>
+On macOS the global user settings directory is `~/Library/Application Support/Code/User/`. Create `mcp.json` there instead.
+</Note>
+
+---
+
+## Option 3 — CLI wizard or shell script
+
+Use the DevForge CLI to write the config automatically:
+
+<Tabs>
+  <Tab title="Interactive TUI wizard">
+    ```bash
+    ./devforge
+    ```
+
+    Navigate to **Setup MCP Clients**, select **VS Code**, choose your scope (workspace or global), and confirm. The wizard auto-detects your binary path.
+  </Tab>
+  <Tab title="Shell script">
+    ```bash
+    bash scripts/setup-mcp-client.sh
+    ```
+
+    Select **option 1** for VS Code when prompted.
+  </Tab>
+</Tabs>
+
+---
+
+## Project-specific vs global setup
+
+| | Workspace `.vscode/mcp.json` | Global `~/.config/Code/User/mcp.json` |
+|---|---|---|
+| Scope | Single project | All VS Code workspaces |
+| Can be committed | Yes | No |
+| Overrides global | Yes | — |
+| Best for | Team projects, CI | Personal daily workflow |
+
+<Warning>
+The `DEV_FORGE_CONFIG` environment variable is optional. If you omit it, the server uses the auto-detected Homebrew config path or the XDG default at `~/.config/devforge/config.json`. Only include it when you need to override the default.
+</Warning>

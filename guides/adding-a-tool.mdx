@@ -1,0 +1,235 @@
+---
+title: "Adding a new MCP tool"
+description: "How to implement a new MCP tool in DevForge: handler file, registration, tests, and documentation."
+keywords: ["mcp", "tool", "extension", "go", "handler", "devforge"]
+---
+
+DevForge is designed to be extended. Adding a tool means creating one Go file in `internal/tools/`, registering it in `cmd/devforge-mcp/main.go`, writing tests, and documenting it. Nothing else needs to change.
+
+<Note>
+  Read the relevant PRP in `PRPs/` before starting any new tool. PRPs define the intended behavior, edge cases, and acceptance criteria for each feature.
+</Note>
+
+## Overview
+
+Every tool is a method on the `tools.Server` struct, which holds all shared dependencies:
+
+```go
+// internal/tools/tools.go
+type Server struct {
+    DB       *sql.DB
+    DPF      *dpf.StreamClient
+    Embedder *db.EmbeddingClient
+    GetConfig func() interface{ GetGeminiAPIKey() string }
+}
+```
+
+Tools return a raw JSON string — either a `mustJSON(output)` success payload or an `errorJSON("message")` error. The MCP framework wraps the string in a `ToolResultText` response before sending it to the client.
+
+<Steps>
+  <Step title="Create the handler file">
+    Create `internal/tools/my_tool.go`. One file per tool, named after the tool.
+
+    ```go
+    package tools
+
+    import (
+        "context"
+        "strings"
+    )
+
+    // MyToolInput is the input schema for the my_tool MCP tool.
+    type MyToolInput struct {
+        Name  string    `json:"name"`
+        Stack StackMeta `json:"stack,omitempty"`
+    }
+
+    // MyToolOutput is the output schema for the my_tool MCP tool.
+    type MyToolOutput struct {
+        Result string `json:"result"`
+    }
+
+    // MyTool implements the my_tool MCP tool.
+    func (s *Server) MyTool(ctx context.Context, input MyToolInput) string {
+        if strings.TrimSpace(input.Name) == "" {
+            return errorJSON("name is required")
+        }
+
+        // If the tool needs database access, use s.DB with the context.
+        if s.DB == nil {
+            return errorJSON("database not available")
+        }
+
+        // If the tool needs the image/media engine, use s.DPF.
+        // result, err := s.DPF.Execute(&dpf.SomeJob{...})
+
+        return mustJSON(MyToolOutput{
+            Result: "processed: " + input.Name,
+        })
+    }
+    ```
+
+    **Conventions:**
+
+    | Rule | Detail |
+    |------|--------|
+    | Errors | Always return `errorJSON("message")`. Never panic in a tool handler. |
+    | Success | Always return `mustJSON(outputStruct)`. |
+    | Input/output types | Exported structs with `json` tags. |
+    | Database access | Use `s.DB` with the `context.Context` passed to the handler. |
+    | Media engine access | Use `s.DPF` (a `*dpf.StreamClient`, goroutine-safe). |
+    | Embedder access | Use `s.Embedder` — check for `nil` before calling. |
+    | Config access | Call `s.GetConfig()` to read the current config (hot-reloadable). |
+
+    If your tool stores records and you want semantic search support, generate the embedding asynchronously in a background goroutine — exactly as `store_pattern` does:
+
+    ```go
+    // Generate embedding in background if Ollama is available
+    if s.Embedder != nil {
+        textToEmbed := input.Name + " " + input.Description + " " + input.Tags
+        go func() {
+            vec, _ := s.Embedder.Embed(context.Background(), textToEmbed)
+            if vec != nil {
+                encoded := encodeFloat32(vec)
+                s.DB.Exec(`UPDATE my_table SET embedding = ? WHERE id = ?`, encoded, id)
+            }
+        }()
+    }
+    ```
+
+    This is non-blocking: the tool returns immediately and the embedding is written to the database whenever Ollama responds.
+  </Step>
+
+  <Step title="Register the tool in the server">
+    Open `cmd/devforge-mcp/main.go` and locate the `registerTools` function. Add a new `s.AddTool(...)` block:
+
+    ```go
+    s.AddTool(mcp.NewTool("my_tool",
+        mcp.WithDescription("One-line description of what the tool does."),
+        mcp.WithString("name",
+            mcp.Required(),
+            mcp.Description("The name to process."),
+        ),
+        mcp.WithObject("stack",
+            mcp.Description("CSS stack metadata: css_mode and framework."),
+        ),
+    ), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+        args := argsMap(req)
+        input := tools.MyToolInput{
+            Name: mcp.ParseString(req, "name", ""),
+        }
+        if stackMap, ok := args["stack"].(map[string]interface{}); ok {
+            input.Stack.CSSMode = strVal(stackMap, "css_mode")
+            input.Stack.Framework = strVal(stackMap, "framework")
+        }
+        return mcp.NewToolResultText(app.srv.MyTool(ctx, input)), nil
+    })
+    ```
+
+    **Parameter helpers:**
+
+    | Helper | Use for |
+    |--------|---------|
+    | `mcp.WithString(name, opts...)` | String parameters |
+    | `mcp.WithObject(name, opts...)` | Nested objects (e.g., `stack`) |
+    | `mcp.Required()` | Mark a parameter as required |
+    | `mcp.Description(text)` | Parameter description shown to the client |
+    | `mcp.ParseString(req, key, default)` | Extract a string value from the request |
+    | `argsMap(req)` | Get all args as `map[string]interface{}` for nested parsing |
+
+  </Step>
+
+  <Step title="Write tests">
+    Create `internal/tools/my_tool_test.go`. Use `testutil.NewTestDB(t)` to get a real in-memory SQLite database with all migrations applied:
+
+    ```go
+    package tools_test
+
+    import (
+        "context"
+        "encoding/json"
+        "testing"
+
+        "devforge-mcp/internal/tools"
+        "devforge-mcp/internal/testutil"
+    )
+
+    func TestMyTool(t *testing.T) {
+        db := testutil.NewTestDB(t)
+        srv := &tools.Server{DB: db}
+        ctx := context.Background()
+
+        t.Run("returns error when name is empty", func(t *testing.T) {
+            result := srv.MyTool(ctx, tools.MyToolInput{Name: ""})
+            var out map[string]string
+            if err := json.Unmarshal([]byte(result), &out); err != nil {
+                t.Fatalf("invalid JSON: %v", err)
+            }
+            if out["error"] == "" {
+                t.Errorf("expected error, got: %s", result)
+            }
+        })
+
+        t.Run("processes a valid name", func(t *testing.T) {
+            result := srv.MyTool(ctx, tools.MyToolInput{Name: "hero-section"})
+            var out tools.MyToolOutput
+            if err := json.Unmarshal([]byte(result), &out); err != nil {
+                t.Fatalf("invalid JSON: %v", err)
+            }
+            if out.Result == "" {
+                t.Errorf("expected non-empty result, got: %s", result)
+            }
+        })
+    }
+    ```
+
+    Run the full suite with CGO enabled:
+
+    ```bash
+    CGO_ENABLED=1 go test ./...
+    ```
+
+    <Note>
+      FTS5 must be available in the SQLite build for tests to pass. The `go-libsql` driver includes it by default.
+    </Note>
+  </Step>
+
+  <Step title="Document the tool">
+    Add a row to the **MCP Tools Reference** table in `AGENTS.md`:
+
+    ```markdown
+    | `my_tool` | One-line description | — |
+    ```
+
+    Optionally create a dedicated reference page at `docs/tools/category/my-tool.mdx` and add it to the `docs.json` navigation under the appropriate Tools Reference group.
+
+    <Tip>
+      If the tool belongs to a new category, add a new group under the Tools Reference tab in `docs.json`.
+    </Tip>
+  </Step>
+</Steps>
+
+## Extension points reference
+
+The table below maps common extension scenarios to the files you need to touch. Use it as a quick orientation before starting.
+
+| Extension point | Files to modify | What to add |
+|----------------|-----------------|-------------|
+| New MCP tool | `internal/tools/my_tool.go` + `cmd/devforge-mcp/main.go` | Handler method + `s.AddTool(...)` registration |
+| New frontend framework | `internal/tools/suggest_layout.go` | `case "my-framework":` in the `generateLayout()` switch |
+| New color palette | `internal/tools/suggest_color_palettes.go` | Entry in the `predefinedPalettes` slice |
+| New TUI view | `internal/tui/my_view.go` + `internal/tui/model.go` | `tea.Model` sub-model + navigation case |
+| New database table | `internal/db/schema.go` | `CREATE TABLE IF NOT EXISTS` (idempotent) |
+| New dpf job type | `internal/dpf/jobs.go` | Struct implementing the `Job` interface |
+| New config field | `internal/config/config.go` | Field in the `Config` struct |
+
+For server startup context — how the `tools.Server` is initialized, how the backfill goroutine works, and how hot-reload is implemented — see [Architecture overview](/architecture/overview).
+
+<CardGroup cols={2}>
+  <Card title="Architecture overview" icon="sitemap" href="/architecture/overview">
+    Understand the server startup sequence and shared dependencies
+  </Card>
+  <Card title="Database architecture" icon="database" href="/architecture/database">
+    Schema, FTS5 tables, and vector index structure
+  </Card>
+</CardGroup>

@@ -1,0 +1,186 @@
+---
+title: "Semantic search with Ollama"
+description: "Set up Ollama and the nomic-embed-text model to enable vector-based semantic search over stored patterns and architectures."
+keywords: ["semantic search", "ollama", "embeddings", "vector", "nomic-embed-text", "fts5", "devforge"]
+---
+
+By default, `list_patterns` searches your stored patterns using FTS5 full-text search — fast, exact keyword matching. When Ollama is running locally and the `nomic-embed-text` model is available, DevForge automatically upgrades to **vector-based semantic search**: you can query with natural language like `"navigation that collapses on mobile"` and get relevant results even if those exact words don't appear in any pattern name or tag.
+
+## How semantic search works
+
+When a pattern is stored via `store_pattern`, DevForge:
+
+1. Inserts the record into the `patterns` table and the `patterns_fts` FTS5 virtual table.
+2. If `s.Embedder` is non-nil (Ollama is available), launches a **background goroutine** that calls the Ollama embedding API with `name + description + tags` as input.
+3. Encodes the returned 768-dimension `float32` vector as a little-endian `F32_BLOB` and writes it to the `embedding` column.
+
+At query time, `list_patterns` with `mode: "semantic"` calls `vector_top_k("patterns_vec_idx", queryEmbedding, limit)` — an approximate nearest-neighbor search over the `libsql_vector_idx` index. If Ollama is unavailable at query time, it silently falls back to FTS5.
+
+```
+store_pattern called
+       │
+       ├── INSERT INTO patterns          (synchronous)
+       ├── INSERT INTO patterns_fts      (synchronous)
+       └── go func() {                  (background, non-blocking)
+               vec = Embedder.Embed(name + description + tags)
+               UPDATE patterns SET embedding = vec WHERE id = id
+           }()
+```
+
+## Search mode comparison
+
+| Mode | Activation | Mechanism | Best for |
+|------|-----------|-----------|---------|
+| `filter` | No `query` provided | SQL `WHERE` with exact column filters | Browsing by framework, css_mode, domain |
+| `fts` | `query` provided | FTS5 full-text search on name, tags, description | Keyword and tag lookups |
+| `semantic` | `query` provided + Ollama available | Vector ANN via `vector_top_k`, fallback to FTS5 | Natural language intent queries |
+
+Mode detection is automatic: if you provide a `query` and Ollama is reachable, DevForge uses `semantic`. You can override this by setting `mode` explicitly in the tool call.
+
+## Prerequisites
+
+- **Ollama** installed and running on your machine.
+- The **`nomic-embed-text`** model pulled locally (768-dimension embeddings).
+- **`libsql_vector_idx`** extension available in the libSQL build shipped with DevForge.
+
+<Note>
+  The DevForge binary built with `go-libsql` includes the vector extension. If you compiled from source against a plain `go-sqlite3` build, vector search will not be available and DevForge will fall back to FTS5 silently.
+</Note>
+
+## Setup
+
+<Steps>
+  <Step title="Install Ollama">
+    Follow the official Ollama installation for your platform:
+
+    <Tabs>
+      <Tab title="macOS">
+        ```bash
+        brew install ollama
+        ollama serve &
+        ```
+      </Tab>
+      <Tab title="Linux">
+        ```bash
+        curl -fsSL https://ollama.com/install.sh | sh
+        ollama serve &
+        ```
+      </Tab>
+    </Tabs>
+
+    Verify Ollama is running:
+
+    ```bash
+    curl http://localhost:11434/api/tags
+    ```
+  </Step>
+
+  <Step title="Pull the embedding model">
+    DevForge uses `nomic-embed-text` for 768-dimension embeddings:
+
+    ```bash
+    ollama pull nomic-embed-text
+    ```
+
+    The model is approximately 274 MB. After pulling, confirm it is listed:
+
+    ```bash
+    ollama list
+    ```
+  </Step>
+
+  <Step title="Configure the Ollama URL">
+    Your DevForge config file at `~/.config/devforge/config.json` must point to the correct Ollama endpoint:
+
+    ```json
+    {
+      "gemini_api_key": "",
+      "ollama_url": "http://localhost:11434",
+      "embedding_model": "nomic-embed-text"
+    }
+    ```
+
+    If Ollama is running on a different host or port, update `ollama_url` accordingly. The `embedding_model` field controls which model is passed to the Ollama `/api/embeddings` endpoint.
+
+    <Warning>
+      The config file must have `0600` permissions (owner read/write only). DevForge will refuse to read it otherwise.
+
+      ```bash
+      chmod 600 ~/.config/devforge/config.json
+      ```
+    </Warning>
+  </Step>
+
+  <Step title="Backfill existing patterns">
+    If you have patterns stored before Ollama was available, run the embeddings backfill:
+
+    ```bash
+    make db-embeddings
+    ```
+
+    This target queries all rows where `embedding IS NULL` and generates embeddings for them in batches. The same backfill goroutine also runs automatically every time the MCP server starts, so any rows without embeddings are eventually caught up in the background.
+  </Step>
+</Steps>
+
+## Using semantic search
+
+Once Ollama is running and the model is available, use `list_patterns` with a natural language query:
+
+```json
+{
+  "query": "navigation that collapses on mobile",
+  "mode": "semantic",
+  "limit": 5
+}
+```
+
+You can also omit `mode` — if Ollama is available and a `query` is provided, DevForge selects `semantic` automatically:
+
+```json
+{
+  "query": "hero section with dual CTA and background image",
+  "framework": "next",
+  "limit": 10
+}
+```
+
+Results are returned in vector-similarity order. Each result includes the same fields as FTS5 results: `id`, `name`, `framework`, `css_mode`, `tags`, `snippet`, `description`, and `created_at`.
+
+## Fallback behavior
+
+DevForge degrades gracefully when Ollama is not available:
+
+| Situation | Behavior |
+|-----------|---------|
+| Ollama not running at server start | `Embedder` is `nil`; server starts normally using FTS5 only |
+| Ollama goes offline mid-session | Background embedding goroutines fail silently; existing embeddings remain usable |
+| `mode: "semantic"` called without Ollama | Automatically falls back to FTS5 search with the same query |
+| Pattern stored without Ollama | Row saved with `embedding = NULL`; picked up by next backfill run |
+
+<Tip>
+  You can verify whether semantic search is active by checking the server log at startup. If the `EmbeddingClient` initializes successfully, you will see a confirmation line. If it cannot reach Ollama, a warning is logged and FTS5 is used instead.
+</Tip>
+
+## Embedding model configuration
+
+The embedding model is configurable in `config.json`. If you want to experiment with a different Ollama model that produces 768-dimension output, update `embedding_model`:
+
+```json
+{
+  "ollama_url": "http://localhost:11434",
+  "embedding_model": "nomic-embed-text"
+}
+```
+
+<Warning>
+  Changing `embedding_model` after patterns are already stored will make existing embeddings incompatible with new query embeddings, because the vector dimensions or space will differ. If you change the model, run `make db-embeddings` to regenerate all embeddings from scratch, or clear the `embedding` column manually before backfilling.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Database architecture" icon="database" href="/architecture/database">
+    Schema details for the patterns table, FTS5 virtual tables, and vector index
+  </Card>
+  <Card title="UI & Design patterns" icon="palette" href="/tools/ui-design/patterns">
+    store_pattern and list_patterns tool reference
+  </Card>
+</CardGroup>

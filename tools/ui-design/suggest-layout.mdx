@@ -1,0 +1,204 @@
+---
+title: "suggest_layout"
+description: "Generate ready-to-use layout scaffolds for any supported frontend stack. Output adapts to framework file conventions and CSS mode."
+keywords: ["suggest_layout", "layout generation", "scaffold", "tailwind v4", "plain css", "next.js", "astro", "sveltekit"]
+---
+
+`suggest_layout` generates framework-native layout scaffolds based on a plain-language description. The output includes component files and a companion CSS snippet, both adapted to the declared stack and fidelity level.
+
+## Parameters
+
+<ParamField body="description" type="string" required>
+  Plain-language description of the layout to generate, e.g. `"hero section with split image and dual CTA"`.
+</ParamField>
+
+<ParamField body="stack" type="object" required>
+  CSS mode and framework for the generated output.
+
+  <Expandable title="stack fields">
+    <ParamField body="css_mode" type="string" required>
+      CSS strategy. Accepted values: `tailwind-v4`, `plain-css`.
+    </ParamField>
+
+    <ParamField body="framework" type="string" required>
+      Frontend framework. Accepted values: `spa-vite`, `astro`, `next`, `sveltekit`, `nuxt`, `vanilla`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="fidelity" type="string" required>
+  Detail level of the generated scaffold. Accepted values: `wireframe`, `mid`, `production`.
+</ParamField>
+
+<ParamField body="tokens_profile" type="object">
+  Optional map of existing design tokens to incorporate into the generated CSS snippet. Keys are CSS custom property names (e.g. `--color-primary`) and values are their current values.
+</ParamField>
+
+### Fidelity levels
+
+<AccordionGroup>
+  <Accordion title="wireframe">
+    Structural skeleton with placeholder content. Focuses on layout hierarchy without visual styling details. Useful for early ideation.
+  </Accordion>
+  <Accordion title="mid">
+    Balanced output with meaningful class names or custom properties and basic interactive states. The default when no fidelity is specified.
+  </Accordion>
+  <Accordion title="production">
+    Full markup ready for copy-paste into a real project. Includes hover states, focus rings, responsive breakpoints, and accessible markup patterns.
+  </Accordion>
+</AccordionGroup>
+
+## Framework file conventions
+
+The generated `files` array uses framework-appropriate file extensions:
+
+| Framework | Extension | Example path |
+|-----------|-----------|--------------|
+| `astro` | `.astro` | `src/components/HeroLayout.astro` |
+| `next` | `.tsx` | `app/components/HeroLayout.tsx` |
+| `sveltekit` | `.svelte` | `src/lib/components/HeroLayout.svelte` |
+| `nuxt` | `.vue` | `components/HeroLayout.vue` |
+| `spa-vite` | `.tsx` | `src/components/HeroLayout.tsx` |
+| `vanilla` | `.html` | `herolayout.html` |
+
+## CSS mode output
+
+**Tailwind v4** (`css_mode: "tailwind-v4"`):
+- Component markup uses Tailwind utility classes with CSS variable references (e.g. `bg-(--color-primary)`).
+- CSS snippet defines tokens in the `@theme { }` block and component styles in `@layer components`.
+- Imported via `@import "tailwindcss";` — no `tailwind.config.js` is generated.
+
+**Plain CSS** (`css_mode: "plain-css"`):
+- Component markup uses semantic class names (e.g. `.hero-container`, `.hero-heading`).
+- CSS snippet defines tokens as custom properties in `:root { }` and component styles as regular class rules.
+
+## Response
+
+<ResponseField name="layout_name" type="string">
+  PascalCase name derived from the first three words of the description, e.g. `"HeroSplitLayout"`.
+</ResponseField>
+
+<ResponseField name="files" type="array">
+  One or more component files.
+
+  <Expandable title="file fields">
+    <ResponseField name="path" type="string">
+      Suggested file path relative to the project root.
+    </ResponseField>
+    <ResponseField name="snippet" type="string">
+      Full component source code.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="css_snippets" type="array">
+  One or more CSS files.
+
+  <Expandable title="css_snippet fields">
+    <ResponseField name="path" type="string">
+      Suggested path for the CSS file (e.g. `app/globals.css`, `src/app.css`).
+    </ResponseField>
+    <ResponseField name="snippet" type="string">
+      CSS content with `@theme` block (Tailwind v4) or `:root` block (plain CSS).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="rationale" type="string">
+  Short explanation of the generation strategy, e.g. `"Generated a mid fidelity layout for next using tailwind-v4. CSS tokens are defined in @theme layer — no tailwind.config.js required."`
+</ResponseField>
+
+## Examples
+
+<Tabs>
+  <Tab title="Next.js + Tailwind v4">
+    **Request**
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "suggest_layout",
+        "arguments": {
+          "description": "SaaS dashboard layout with sidebar navigation and content area",
+          "stack": {
+            "css_mode": "tailwind-v4",
+            "framework": "next"
+          },
+          "fidelity": "mid"
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "layout_name": "SaasDashboardLayout",
+      "files": [
+        {
+          "path": "app/components/SaasDashboardLayout.tsx",
+          "snippet": "// app/components/SaasDashboardLayout.tsx\n// SaaS dashboard layout with sidebar navigation and content area\n\nexport function SaasDashboardLayout() {\n  return (\n    <section className=\"py-24 px-4\">\n      <div className=\"max-w-7xl mx-auto\">\n        <h1 className=\"text-5xl font-bold tracking-tight\">\n          Main Heading\n        </h1>\n        <p className=\"mt-6 text-xl text-muted-foreground\">\n          Supporting description text goes here.\n        </p>\n        <div className=\"mt-10 flex gap-4\">\n          <a href=\"#\" className=\"bg-primary text-white px-8 py-3 rounded-lg font-semibold hover:opacity-90 transition\">\n            Get Started\n          </a>\n          <a href=\"#\" className=\"border border-primary text-primary px-8 py-3 rounded-lg font-semibold hover:bg-surface transition\">\n            Learn More\n          </a>\n        </div>\n      </div>\n    </section>\n  );\n}"
+        }
+      ],
+      "css_snippets": [
+        {
+          "path": "app/globals.css",
+          "snippet": "@import \"tailwindcss\";\n\n@theme {\n  --color-primary: #3b82f6;\n  --color-background: #ffffff;\n  --color-surface: #f8fafc;\n  --color-text: #1e293b;\n  --spacing-section: 4rem;\n}\n\n@layer base {\n  body {\n    @apply bg-[--color-background] text-[--color-text];\n  }\n}\n\n@layer components {\n  .saasdashboardlayout-container {\n    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;\n  }\n}"
+        }
+      ],
+      "rationale": "Generated a mid fidelity layout for next using tailwind-v4. CSS tokens are defined in @theme layer — no tailwind.config.js required."
+    }
+    ```
+  </Tab>
+  <Tab title="SvelteKit + plain CSS">
+    **Request**
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "suggest_layout",
+        "arguments": {
+          "description": "marketing hero section with headline",
+          "stack": {
+            "css_mode": "plain-css",
+            "framework": "sveltekit"
+          },
+          "fidelity": "production"
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "layout_name": "MarketingHeroLayout",
+      "files": [
+        {
+          "path": "src/lib/components/MarketingHeroLayout.svelte",
+          "snippet": "<!-- src/lib/components/MarketingHeroLayout.svelte -->\n<!-- marketing hero section with headline -->\n\n<section class=\"section\">\n  <div class=\"container\">\n    <h1 class=\"heading\">Main Heading</h1>\n    <p class=\"subtext\">Supporting description text goes here.</p>\n    <div class=\"cta\">\n      <a href=\"/\" class=\"btn-primary\">Get Started</a>\n    </div>\n  </div>\n</section>\n\n<style>\n  .section { padding: var(--spacing-section) 1rem; }\n  .container { max-width: 80rem; margin: 0 auto; }\n  .heading { font-size: 3rem; font-weight: 700; color: var(--color-text); }\n  .subtext { font-size: 1.25rem; color: var(--color-muted); margin-top: 1.5rem; }\n  .cta { margin-top: 2.5rem; display: flex; gap: 1rem; }\n  .btn-primary { background: var(--color-primary); color: white; padding: 0.75rem 2rem; border-radius: 0.5rem; text-decoration: none; }\n</style>"
+        }
+      ],
+      "css_snippets": [
+        {
+          "path": "src/app.css",
+          "snippet": ":root {\n  --color-primary: #3b82f6;\n  --color-background: #ffffff;\n  --color-surface: #f8fafc;\n  --color-text: #1e293b;\n  --spacing-section: 4rem;\n  --spacing-container: 1.5rem;\n}\n\n.marketingherolayout-container {\n  max-width: 80rem;\n  margin: 0 auto;\n  padding: 0 var(--spacing-container);\n}"
+        }
+      ],
+      "rationale": "Generated a production fidelity layout for sveltekit using plain-css. CSS custom properties defined in :root for framework-agnostic token management."
+    }
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  After generating a layout you want to reuse, pass the `snippet` and `css_snippet` to `store_pattern` to add it to your project's pattern library.
+</Tip>

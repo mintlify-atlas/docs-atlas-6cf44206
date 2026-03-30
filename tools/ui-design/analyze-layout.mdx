@@ -1,0 +1,169 @@
+---
+title: "analyze_layout"
+description: "Audit HTML/JSX markup for layout, accessibility, and token consistency issues. Returns a scored report with actionable suggestions."
+keywords: ["analyze_layout", "layout audit", "accessibility", "tailwind v4", "plain css", "UI analysis"]
+---
+
+`analyze_layout` inspects HTML, JSX, Svelte, or Vue markup and reports issues across accessibility, typography, responsiveness, and stack-specific conventions. Results are automatically persisted to the `audits` table in the database.
+
+## Parameters
+
+<ParamField body="markup" type="string" required>
+  The HTML/JSX/Svelte/Vue source string to audit. Must be non-empty.
+</ParamField>
+
+<ParamField body="stack" type="object" required>
+  Metadata about the CSS mode and framework used in the project.
+
+  <Expandable title="stack fields">
+    <ParamField body="css_mode" type="string" required>
+      The CSS strategy in use. Accepted values: `tailwind-v4`, `plain-css`.
+    </ParamField>
+
+    <ParamField body="framework" type="string" required>
+      The frontend framework. Accepted values: `spa-vite`, `astro`, `next`, `sveltekit`, `nuxt`, `vanilla`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="page_type" type="string">
+  Contextual hint for the kind of page being audited. Accepted values: `landing`, `dashboard`, `form`. Stored in the audit record; does not affect detection logic.
+</ParamField>
+
+<ParamField body="device_focus" type="string">
+  Target device context for responsive checks. Accepted values: `mobile`, `desktop`, `both`. When set to `mobile` or `both`, the tool checks for missing media queries and viewport meta tags.
+</ParamField>
+
+## What it detects
+
+| Severity | Category | Condition |
+|----------|----------|-----------|
+| `error` | `accessibility` | `<img>` elements with no `alt` attribute |
+| `suggestion` | `accessibility` | `<div>` containers with no ARIA roles and no semantic HTML elements (`<nav>`, `<header>`, `<main>`) |
+| `warning` | `typography` | `font-size` set in `px` instead of `rem` or `em` |
+| `error` | `tailwind` | `tailwind.config` reference detected in a `tailwind-v4` project |
+| `warning` | `tailwind` | `@apply` used outside a `@layer` block in a `tailwind-v4` project |
+| `warning` | `consistency` | Tailwind utility classes (`tw-`, `flex `) detected in a `plain-css` project |
+| `warning` | `responsive` | No `@media` queries, `sm:`, `md:` breakpoints, or viewport meta tag found when `device_focus` is `mobile` or `both` |
+| `suggestion` | `spacing` | `0px` used instead of the `0` shorthand for `margin` or `padding` |
+
+### Scoring
+
+The tool returns a numeric score from `0` to `100`:
+
+- Each `error` deducts **20 points**
+- Each `warning` deducts **10 points**
+- Each `suggestion` deducts **3 points**
+
+A clean markup with no issues scores `100`.
+
+## Response
+
+<ResponseField name="summary" type="string">
+  Human-readable summary, e.g. `"Found 2 errors, 1 warning in next/tailwind-v4 layout."` or `"No issues found."`.
+</ResponseField>
+
+<ResponseField name="issues" type="array">
+  List of detected issues. Empty array when no issues are found.
+
+  <Expandable title="issue fields">
+    <ResponseField name="severity" type="string">
+      One of `error`, `warning`, or `suggestion`.
+    </ResponseField>
+
+    <ResponseField name="category" type="string">
+      Issue category: `accessibility`, `typography`, `tailwind`, `consistency`, `responsive`, or `spacing`.
+    </ResponseField>
+
+    <ResponseField name="description" type="string">
+      Explanation of the problem detected.
+    </ResponseField>
+
+    <ResponseField name="suggestion" type="string">
+      Actionable fix recommendation.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="score" type="integer">
+  Layout quality score between `0` and `100`.
+</ResponseField>
+
+<Note>
+  Every call to `analyze_layout` inserts a row into the `audits` table containing the `page_type`, `framework`, `css_mode`, and the full report JSON. Use this to track quality trends across multiple audit runs.
+</Note>
+
+## Example
+
+### JSON-RPC request
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "analyze_layout",
+    "arguments": {
+      "markup": "<div>\n  <img src=\"hero.png\">\n  <p style=\"font-size: 14px;\">Welcome</p>\n</div>",
+      "stack": {
+        "css_mode": "tailwind-v4",
+        "framework": "next"
+      },
+      "page_type": "landing",
+      "device_focus": "both"
+    }
+  }
+}
+```
+
+### Response
+
+```json
+{
+  "summary": "Found 2 errors, 1 warning, 2 suggestions in next/tailwind-v4 layout.",
+  "issues": [
+    {
+      "severity": "error",
+      "category": "accessibility",
+      "description": "One or more <img> elements are missing alt attributes.",
+      "suggestion": "Add descriptive alt text to all images, e.g. alt=\"Description of image\"."
+    },
+    {
+      "severity": "warning",
+      "category": "typography",
+      "description": "Font size uses pixel units instead of relative units.",
+      "suggestion": "Use rem or em units for font sizes to respect user browser preferences."
+    },
+    {
+      "severity": "suggestion",
+      "category": "accessibility",
+      "description": "Layout uses div elements without ARIA roles or semantic HTML tags.",
+      "suggestion": "Replace generic <div> containers with semantic elements like <nav>, <main>, <section>, <article>, or add appropriate role= attributes."
+    },
+    {
+      "severity": "warning",
+      "category": "responsive",
+      "description": "No responsive breakpoints or media queries detected.",
+      "suggestion": "Add responsive classes (sm:, md:, lg: in Tailwind v4) or @media queries for mobile support."
+    }
+  ],
+  "score": 57
+}
+```
+
+## Tailwind v4 specifics
+
+<Warning>
+  Tailwind v4 does not use `tailwind.config.js`. If `analyze_layout` detects a reference to `tailwind.config` in your markup or CSS, it flags it as an `error`. Move all design tokens to the `@theme { }` layer in your global CSS file.
+</Warning>
+
+When using `@apply` in a Tailwind v4 project, always wrap directives inside a `@layer` block:
+
+```css
+@layer components {
+  .btn-primary {
+    @apply bg-(--color-primary) text-white px-6 py-2 rounded-lg;
+  }
+}
+```

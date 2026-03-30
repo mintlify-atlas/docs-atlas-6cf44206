@@ -1,0 +1,353 @@
+---
+title: "Frontend Utilities"
+description: "6 stateless tools for color conversion, CSS unit conversion, responsive breakpoints, regex evaluation, and locale-aware formatting."
+---
+
+All tools are stateless and safe for concurrent use.
+
+<AccordionGroup>
+
+<Accordion title="frontend_color — Color conversion and WCAG contrast">
+
+Convert a color between HEX, RGB, HSL, HSLA, and RGBA formats. Optionally compute the WCAG 2.1 contrast ratio against a second color.
+
+**Parameters**
+
+<ParamField body="color" type="string" required>
+  Source color: `#RRGGBB`, `#RGB`, `rgb(r,g,b)`, or `hsl(h,s%,l%)`.
+</ParamField>
+
+<ParamField body="to" type="string">
+  Target format: `hex` | `rgb` | `hsl` | `hsla` | `rgba`. Default: `hex`.
+</ParamField>
+
+<ParamField body="alpha" type="float">
+  Alpha channel 0.0–1.0 for `rgba`/`hsla` output. Default: `1.0`.
+</ParamField>
+
+<ParamField body="against" type="string">
+  Second color for WCAG contrast computation. Same format as `color`. Optional.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">Converted color string.</ResponseField>
+<ResponseField name="contrast_ratio" type="float">WCAG contrast ratio. Only present when `against` is provided.</ResponseField>
+<ResponseField name="wcag_aa" type="boolean">Whether contrast meets WCAG AA (≥ 4.5:1). Only present when `against` is provided.</ResponseField>
+<ResponseField name="wcag_aaa" type="boolean">Whether contrast meets WCAG AAA (≥ 7.0:1). Only present when `against` is provided.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Convert hex to HSL
+{ "color": "#ff0000", "to": "hsl" }
+```
+
+```json Check WCAG contrast
+{ "color": "#000000", "to": "hex", "against": "#ffffff" }
+```
+
+```json RGBA with transparency
+{ "color": "#3b82f6", "to": "rgba", "alpha": 0.8 }
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="frontend_css_unit — CSS unit conversion">
+
+Convert CSS values between `px`, `rem`, `em`, `percent`, `vw`, and `vh` with configurable root font size and viewport dimensions.
+
+**Parameters**
+
+<ParamField body="value" type="float" required>
+  Source numeric value.
+</ParamField>
+
+<ParamField body="from" type="string" required>
+  Source unit: `px` | `rem` | `em` | `percent` | `vw` | `vh`.
+</ParamField>
+
+<ParamField body="to" type="string" required>
+  Target unit (same options as `from`).
+</ParamField>
+
+<ParamField body="base_font_size" type="float">
+  Root `<html>` font size in px for `rem` conversions. Default: `16`.
+</ParamField>
+
+<ParamField body="viewport_width" type="float">
+  Viewport width in px for `vw` conversions. Default: `1440`.
+</ParamField>
+
+<ParamField body="viewport_height" type="float">
+  Viewport height in px for `vh` conversions. Default: `900`.
+</ParamField>
+
+<ParamField body="parent_size" type="float">
+  Parent element size in px for `em` and `percent` conversions. Default: `16`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="float">Converted numeric value.</ResponseField>
+<ResponseField name="from" type="string">Source unit.</ResponseField>
+<ResponseField name="to" type="string">Target unit.</ResponseField>
+<ResponseField name="formatted" type="string">Value with unit suffix, e.g. `"1.5rem"`.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json 24px to rem
+{ "value": 24, "from": "px", "to": "rem", "base_font_size": 16 }
+```
+
+```json 50% of 800px parent
+{ "value": 50, "from": "percent", "to": "px", "parent_size": 800 }
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="frontend_breakpoint — Responsive breakpoint lookup">
+
+Identify the responsive breakpoint for a viewport width and generate the corresponding CSS `@media` query. Supports Tailwind v4, Bootstrap 5, and custom breakpoint sets.
+
+**Parameters**
+
+<ParamField body="width" type="integer" required>
+  Viewport width in pixels.
+</ParamField>
+
+<ParamField body="system" type="string">
+  `tailwind` | `bootstrap` | `custom`. Default: `tailwind`.
+</ParamField>
+
+<ParamField body="custom_breakpoints" type="object">
+  Map of `{ name: minWidthPx }` pairs. Required when `system` is `custom`.
+</ParamField>
+
+<ParamField body="generate_query" type="boolean">
+  Include generated `@media` query in response. Default: `true`.
+</ParamField>
+
+**Built-in breakpoints**
+
+<Tabs>
+  <Tab title="Tailwind v4">
+    | Name | Min Width |
+    |------|-----------|
+    | xs   | 0 px      |
+    | sm   | 640 px    |
+    | md   | 768 px    |
+    | lg   | 1024 px   |
+    | xl   | 1280 px   |
+    | 2xl  | 1536 px   |
+  </Tab>
+  <Tab title="Bootstrap 5">
+    | Name | Min Width |
+    |------|-----------|
+    | xs   | 0 px      |
+    | sm   | 576 px    |
+    | md   | 768 px    |
+    | lg   | 992 px    |
+    | xl   | 1200 px   |
+    | xxl  | 1400 px   |
+  </Tab>
+</Tabs>
+
+**Response**
+
+<ResponseField name="breakpoint" type="string">Breakpoint name, e.g. `"md"`.</ResponseField>
+<ResponseField name="min_width" type="integer">Minimum width for this breakpoint in px.</ResponseField>
+<ResponseField name="max_width" type="integer">Maximum width (null for the largest breakpoint).</ResponseField>
+<ResponseField name="media_query" type="string">Generated `@media` query string.</ResponseField>
+
+**Example**
+
+```json
+{ "width": 900, "system": "tailwind" }
+```
+
+```json
+{
+  "breakpoint": "md",
+  "min_width": 768,
+  "max_width": 1023,
+  "media_query": "@media (min-width: 768px) { ... }"
+}
+```
+
+</Accordion>
+
+<Accordion title="frontend_regex — Test and match regular expressions">
+
+Test, match, or replace using a regular expression. Uses Go's `regexp` package (RE2 syntax — no lookaheads or backreferences).
+
+**Parameters**
+
+<ParamField body="pattern" type="string" required>
+  Regular expression (no delimiters).
+</ParamField>
+
+<ParamField body="input" type="string" required>
+  Input string to test against.
+</ParamField>
+
+<ParamField body="operation" type="string">
+  `test` | `match` | `replace`. Default: `test`.
+</ParamField>
+
+<ParamField body="flags" type="string">
+  `i` (case-insensitive), `m` (multiline), `g` (global/all). Combine: `"ig"`.
+</ParamField>
+
+<ParamField body="replacement" type="string">
+  Replacement string for `replace` operation. Supports `$1`, `$2` group references.
+</ParamField>
+
+**Response (test)**
+
+<ResponseField name="matches" type="boolean">Whether the pattern matched.</ResponseField>
+<ResponseField name="count" type="integer">Number of matches found.</ResponseField>
+
+**Response (match)**
+
+<ResponseField name="matches" type="array">Array of match objects with `full`, `groups`, and `index`.</ResponseField>
+
+**Response (replace)**
+
+<ResponseField name="result" type="string">Input with replacements applied.</ResponseField>
+<ResponseField name="count" type="integer">Number of replacements made.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Test pattern
+{ "pattern": "\\d+", "input": "order #12345", "operation": "test" }
+```
+
+```json Extract email parts
+{ "pattern": "(\\w+)@(\\w+\\.\\w+)", "input": "send to user@example.com", "operation": "match" }
+```
+
+```json Replace all digits
+{ "pattern": "\\d+", "input": "v1.2.3", "operation": "replace", "replacement": "X", "flags": "g" }
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="frontend_locale_format — Locale-aware number, date, currency formatting">
+
+Format numbers, dates, times, currencies, and percentages using IETF locale conventions. Supports 8 common locales.
+
+**Supported locales:** `en-US`, `en-GB`, `de-DE`, `fr-FR`, `es-ES`, `pt-BR`, `ja-JP`, `zh-CN`.
+
+**Parameters**
+
+<ParamField body="value" type="string" required>
+  Number (as string) or ISO 8601 date/datetime string.
+</ParamField>
+
+<ParamField body="kind" type="string" required>
+  `number` | `currency` | `date` | `time` | `datetime` | `percent`.
+</ParamField>
+
+<ParamField body="locale" type="string">
+  IETF locale tag, e.g. `"en-US"`. Default: `"en-US"`.
+</ParamField>
+
+<ParamField body="currency" type="string">
+  ISO 4217 currency code (`USD`, `EUR`, `GBP`, …). Required for `kind=currency`.
+</ParamField>
+
+<ParamField body="options" type="object">
+  `decimal_places` (int) or `format` (custom Go time layout string).
+</ParamField>
+
+**Response**
+
+<ResponseField name="formatted" type="string">Formatted string.</ResponseField>
+<ResponseField name="locale" type="string">Locale used.</ResponseField>
+<ResponseField name="kind" type="string">Kind used.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json German number format
+{ "value": "1234567.89", "kind": "number", "locale": "de-DE" }
+```
+
+```json USD currency
+{ "value": "1234.56", "kind": "currency", "locale": "en-US", "currency": "USD" }
+```
+
+```json Date in German format
+{ "value": "2024-03-15", "kind": "date", "locale": "de-DE" }
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="frontend_icu_format — ICU message format evaluation">
+
+Evaluate an ICU message format string with variable bindings. Supports simple substitution, plural rules, and select constructs.
+
+**Parameters**
+
+<ParamField body="template" type="string" required>
+  ICU message format template string.
+</ParamField>
+
+<ParamField body="values" type="object" required>
+  Variable bindings as key-value pairs.
+</ParamField>
+
+<ParamField body="locale" type="string">
+  Locale for plural rules. Default: `"en"`.
+</ParamField>
+
+**Supported ICU constructs**
+
+| Construct | Syntax | Example |
+|-----------|--------|---------|
+| Simple variable | `{varName}` | `Hello, {name}!` |
+| Plural | `{var, plural, one{…} other{…}}` | `{n, plural, one{# item} other{# items}}` |
+| Select | `{var, select, key{…} other{…}}` | `{gender, select, male{He} female{She} other{They}}` |
+
+`#` in plural clauses is replaced by the numeric value. Languages without plural distinction (`ja`, `zh`, `ko`, `vi`, `tr`, `id`) always use the `other` clause.
+
+**Response**
+
+<ResponseField name="result" type="string">Rendered message string.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Simple substitution
+{
+  "template": "Hello, {name}! You have {count} notifications.",
+  "values": { "name": "Alice", "count": 7 }
+}
+```
+
+```json Plural rule
+{
+  "template": "You have {count, plural, one{# new message} other{# new messages}}.",
+  "values": { "count": 1 },
+  "locale": "en"
+}
+```
+
+```json Select
+{
+  "template": "{gender, select, male{He submitted} female{She submitted} other{They submitted}} the form.",
+  "values": { "gender": "female" }
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+</AccordionGroup>

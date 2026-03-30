@@ -1,0 +1,463 @@
+---
+title: "HTTP & Networking"
+description: "5 stateless tools for executing HTTP requests, converting curl commands, replaying webhooks, generating signed URLs, and parsing URLs."
+---
+
+<Note>
+  All HTTP and networking tools are stateless. `http_request` and `http_webhook_replay` make real outbound connections; the remaining tools are purely computational.
+</Note>
+
+<AccordionGroup>
+
+<Accordion title="http_request">
+
+Build and execute an HTTP request. Returns the status code, response headers, body, and request duration. Response body is capped at 1 MB.
+
+**Parameters**
+
+<ParamField body="url" type="string" required>
+  Target URL for the request.
+</ParamField>
+
+<ParamField body="method" type="string" default="GET">
+  HTTP method, e.g. `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
+</ParamField>
+
+<ParamField body="headers" type="object" default="{}">
+  Request headers as a key-value string map.
+</ParamField>
+
+<ParamField body="body" type="string" default='""'>
+  Request body string. Use JSON-encoded content when sending `Content-Type: application/json`.
+</ParamField>
+
+<ParamField body="timeout_seconds" type="number" default="30">
+  Request timeout in seconds. Returns an error if the server does not respond in time.
+</ParamField>
+
+<ParamField body="follow_redirects" type="boolean" default="true">
+  Whether to follow HTTP 3xx redirects automatically.
+</ParamField>
+
+**Response**
+
+<ResponseField name="status" type="number">
+  HTTP response status code, e.g. `200`, `404`, `500`.
+</ResponseField>
+
+<ResponseField name="headers" type="object">
+  Response headers as a key-value map.
+</ResponseField>
+
+<ResponseField name="body" type="string">
+  Response body as a string. Capped at 1 MB.
+</ResponseField>
+
+<ResponseField name="duration_ms" type="number">
+  Total request duration in milliseconds.
+</ResponseField>
+
+**MCP call example**
+
+```json
+{
+  "tool": "http_request",
+  "arguments": {
+    "url": "https://api.example.com/v1/users",
+    "method": "POST",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer token123"
+    },
+    "body": "{\"name\":\"alice\"}",
+    "timeout_seconds": 10
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "status": 201,
+  "headers": {
+    "Content-Type": "application/json",
+    "X-Request-Id": "req_abc123"
+  },
+  "body": "{\"id\":\"usr_42\",\"name\":\"alice\"}",
+  "duration_ms": 142
+}
+```
+
+</Accordion>
+
+<Accordion title="http_curl_convert">
+
+Parse a `curl` command and generate an idiomatic HTTP code snippet in Go, TypeScript, or Python.
+
+**Supported curl flags**
+
+| Flag | Meaning |
+|------|---------|
+| `-X` / `--request` | HTTP method |
+| `-H` / `--header` | Request header |
+| `-d` / `--data` / `--data-raw` / `--data-binary` | Request body (also implies POST) |
+| `--url` | Explicit URL |
+| Positional arg | URL (when `--url` is not used) |
+
+<Note>
+  Full curl compatibility is not attempted. Only the flags listed above are parsed.
+</Note>
+
+**Parameters**
+
+<ParamField body="curl" type="string" required>
+  The full curl command string.
+</ParamField>
+
+<ParamField body="target" type="string" required>
+  Target language. One of: `go`, `typescript`, `python`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="snippet" type="string">
+  The generated code snippet in the target language.
+</ResponseField>
+
+<ResponseField name="target" type="string">
+  The target language that was used.
+</ResponseField>
+
+<Tabs>
+  <Tab title="TypeScript">
+    ```json
+    {
+      "tool": "http_curl_convert",
+      "arguments": {
+        "curl": "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"name\":\"alice\"}'",
+        "target": "typescript"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "snippet": "const response = await fetch(\"https://api.example.com/users\", {\n  method: \"POST\",\n  headers: { \"Content-Type\": \"application/json\" },\n  body: JSON.stringify({\"name\":\"alice\"})\n});\n",
+      "target": "typescript"
+    }
+    ```
+  </Tab>
+  <Tab title="Go">
+    ```json
+    {
+      "tool": "http_curl_convert",
+      "arguments": {
+        "curl": "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"name\":\"alice\"}'",
+        "target": "go"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "snippet": "req, _ := http.NewRequest(\"POST\", \"https://api.example.com/users\", strings.NewReader(`{\"name\":\"alice\"}`))\nreq.Header.Set(\"Content-Type\", \"application/json\")\nclient := &http.Client{}\nresp, err := client.Do(req)\n",
+      "target": "go"
+    }
+    ```
+  </Tab>
+  <Tab title="Python">
+    ```json
+    {
+      "tool": "http_curl_convert",
+      "arguments": {
+        "curl": "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{\"name\":\"alice\"}'",
+        "target": "python"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "snippet": "import requests\nresponse = requests.post(\n    \"https://api.example.com/users\",\n    headers={\"Content-Type\": \"application/json\"},\n    data='{\"name\":\"alice\"}'\n)\n",
+      "target": "python"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="http_webhook_replay">
+
+Re-send a saved webhook payload to a target URL. Useful for replaying webhook deliveries in development or testing without triggering the original source event.
+
+**Parameters**
+
+<ParamField body="url" type="string" required>
+  Target URL to send the payload to.
+</ParamField>
+
+<ParamField body="method" type="string" default="POST">
+  HTTP method. Most webhooks use `POST`.
+</ParamField>
+
+<ParamField body="headers" type="object" default="{}">
+  Request headers to include, for example signature headers like `X-Hub-Signature-256`.
+</ParamField>
+
+<ParamField body="body" type="string" default='""'>
+  Webhook payload body to replay.
+</ParamField>
+
+<ParamField body="timeout_seconds" type="number" default="30">
+  Request timeout in seconds.
+</ParamField>
+
+**Response**
+
+<ResponseField name="status" type="number">
+  HTTP response status code from the target endpoint.
+</ResponseField>
+
+<ResponseField name="headers" type="object">
+  Response headers from the target endpoint.
+</ResponseField>
+
+<ResponseField name="body" type="string">
+  Response body from the target endpoint.
+</ResponseField>
+
+**MCP call example**
+
+```json
+{
+  "tool": "http_webhook_replay",
+  "arguments": {
+    "url": "https://my-app.example.com/webhooks/stripe",
+    "method": "POST",
+    "headers": {
+      "Content-Type": "application/json",
+      "Stripe-Signature": "t=1614556800,v1=abc123..."
+    },
+    "body": "{\"type\":\"payment_intent.succeeded\",\"data\":{\"object\":{\"id\":\"pi_123\"}}}"
+  }
+}
+```
+
+**Output**
+
+```json
+{
+  "status": 200,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": "OK"
+}
+```
+
+</Accordion>
+
+<Accordion title="http_signed_url">
+
+Generate an HMAC-signed URL or signature for time-limited, secure access to a resource.
+
+**Signing algorithm**
+
+```
+message = URL_PATH + "?expires=" + UNIX_TIMESTAMP
+signature = HMAC-SHA256(message, secret) → hex-encoded
+```
+
+For the `query` delivery method, `expires` and `signature` are appended as query parameters. For the `header` method, only the signature is returned — the caller attaches it as a request header.
+
+**Parameters**
+
+<ParamField body="url" type="string" required>
+  URL to sign.
+</ParamField>
+
+<ParamField body="secret" type="string" required>
+  HMAC-SHA256 secret key.
+</ParamField>
+
+<ParamField body="expiry_seconds" type="number" default="3600">
+  Number of seconds until the signature expires from the current time.
+</ParamField>
+
+<ParamField body="method" type="string" default="query">
+  Delivery method. One of: `query` (appended to URL), `header` (returns signature only).
+</ParamField>
+
+**Response — query method**
+
+<ResponseField name="signed_url" type="string">
+  The full URL with `expires` and `signature` query parameters appended.
+</ResponseField>
+
+<ResponseField name="expires_at" type="string">
+  ISO 8601 expiry timestamp.
+</ResponseField>
+
+**Response — header method**
+
+<ResponseField name="signature" type="string">
+  The HMAC signature value to attach as a request header.
+</ResponseField>
+
+<ResponseField name="expires_at" type="string">
+  ISO 8601 expiry timestamp.
+</ResponseField>
+
+<Tabs>
+  <Tab title="query method">
+    ```json
+    {
+      "tool": "http_signed_url",
+      "arguments": {
+        "url": "https://cdn.example.com/assets/file.zip",
+        "secret": "my-signing-key",
+        "expiry_seconds": 3600,
+        "method": "query"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "signed_url": "https://cdn.example.com/assets/file.zip?expires=1748000000&signature=abc123...",
+      "expires_at": "2025-05-23T12:00:00Z"
+    }
+    ```
+  </Tab>
+  <Tab title="header method">
+    ```json
+    {
+      "tool": "http_signed_url",
+      "arguments": {
+        "url": "https://api.example.com/v1/data",
+        "secret": "my-signing-key",
+        "expiry_seconds": 300,
+        "method": "header"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "signature": "abc123...",
+      "expires_at": "2025-05-23T10:05:00Z"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="http_url_parse">
+
+Parse a URL into its components or build a URL from components. Useful for constructing URLs safely without string concatenation.
+
+**Parameters**
+
+<ParamField body="url" type="string">
+  URL to parse. Required for `parse` action.
+</ParamField>
+
+<ParamField body="action" type="string" default="parse">
+  Action to perform. One of: `parse`, `build`.
+</ParamField>
+
+<ParamField body="components" type="object">
+  URL components for the `build` action. Accepts `scheme`, `host`, `path`, `query` (object), and `fragment`.
+</ParamField>
+
+**Response — parse**
+
+<ResponseField name="scheme" type="string">
+  URL scheme, e.g. `https`.
+</ResponseField>
+
+<ResponseField name="host" type="string">
+  Hostname, e.g. `api.example.com`.
+</ResponseField>
+
+<ResponseField name="port" type="string">
+  Port number if explicitly specified in the URL.
+</ResponseField>
+
+<ResponseField name="path" type="string">
+  URL path, e.g. `/v1/users`.
+</ResponseField>
+
+<ResponseField name="query" type="object">
+  Query parameters as a key-value map.
+</ResponseField>
+
+<ResponseField name="fragment" type="string">
+  URL fragment (without the `#`).
+</ResponseField>
+
+<ResponseField name="raw_query" type="string">
+  The raw query string as it appears in the URL.
+</ResponseField>
+
+**Response — build**
+
+<ResponseField name="url" type="string">
+  The reconstructed URL string.
+</ResponseField>
+
+<Tabs>
+  <Tab title="parse">
+    ```json
+    {
+      "tool": "http_url_parse",
+      "arguments": {
+        "url": "https://api.example.com:8443/v1/users?page=2&limit=20#results",
+        "action": "parse"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "scheme": "https",
+      "host": "api.example.com",
+      "port": "8443",
+      "path": "/v1/users",
+      "query": { "page": "2", "limit": "20" },
+      "fragment": "results",
+      "raw_query": "page=2&limit=20"
+    }
+    ```
+  </Tab>
+  <Tab title="build">
+    ```json
+    {
+      "tool": "http_url_parse",
+      "arguments": {
+        "action": "build",
+        "components": {
+          "scheme": "https",
+          "host": "api.example.com",
+          "path": "/v1/items",
+          "query": { "page": "1", "sort": "desc" },
+          "fragment": "top"
+        }
+      }
+    }
+    ```
+
+    ```json
+    {
+      "url": "https://api.example.com/v1/items?page=1&sort=desc#top"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+</AccordionGroup>

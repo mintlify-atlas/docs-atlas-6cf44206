@@ -1,0 +1,271 @@
+---
+title: "Pattern Library"
+description: "SQLite-backed pattern store with FTS5 full-text search and optional vector embeddings. Two tools: store_pattern and list_patterns."
+keywords: ["store_pattern", "list_patterns", "pattern library", "FTS5", "semantic search", "vector embeddings", "Ollama"]
+---
+
+DevForge MCP ships a persistent UI pattern library backed by SQLite. Patterns are indexed in an FTS5 virtual table for keyword search, and optionally embedded with `nomic-embed-text` via Ollama for semantic (vector ANN) search.
+
+Two tools manage the library:
+
+- **`store_pattern`** — persist a snippet to the database.
+- **`list_patterns`** — query patterns with filters, full-text search, or semantic search.
+
+---
+
+## store_pattern
+
+Persists a UI pattern (HTML/JSX/Svelte/Vue snippet) to the `patterns` table. On every successful insert, the tool:
+
+1. Writes a row to `patterns`.
+2. Indexes the row in the `patterns_fts` FTS5 virtual table (over `name`, `category`, `tags`, `description`).
+3. If Ollama is reachable, generates a `nomic-embed-text` embedding in a background goroutine and stores it as a `F32_BLOB(768)` for later vector search.
+
+### Parameters
+
+<ParamField body="name" type="string" required>
+  Human-readable name for the pattern, e.g. `"Hero Split"`.
+</ParamField>
+
+<ParamField body="framework" type="string" required>
+  Target framework for this snippet. Accepted values: `spa-vite`, `astro`, `next`, `sveltekit`, `nuxt`, `vanilla`.
+</ParamField>
+
+<ParamField body="css_mode" type="string" required>
+  CSS mode used in the snippet. Accepted values: `tailwind-v4`, `plain-css`.
+</ParamField>
+
+<ParamField body="snippet" type="string" required>
+  The component source code (HTML/JSX/Svelte/Vue). Must be non-empty.
+</ParamField>
+
+<ParamField body="category" type="string">
+  Pattern category. Accepted values: `landing`, `dashboard`, `form`, `component`, `other`.
+</ParamField>
+
+<ParamField body="domain" type="string">
+  Domain scope for the pattern. Accepted values: `frontend`, `backend`, `fullstack`, `devops`, `any`. Defaults to `frontend` when omitted.
+</ParamField>
+
+<ParamField body="tags" type="string">
+  Comma-separated keywords indexed in FTS5, e.g. `"hero, cta, responsive"`.
+</ParamField>
+
+<ParamField body="css_snippet" type="string">
+  Optional companion CSS for the snippet.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Plain-text description. Indexed in FTS5 and used to generate the embedding text alongside `name` and `tags`.
+</ParamField>
+
+### Response
+
+<ResponseField name="id" type="string">
+  UUID v4 assigned to the new pattern record.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  The name passed in the request.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp (UTC) of when the pattern was created.
+</ResponseField>
+
+### Example
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "store_pattern",
+    "arguments": {
+      "name": "Hero Split",
+      "framework": "next",
+      "css_mode": "tailwind-v4",
+      "category": "landing",
+      "domain": "frontend",
+      "tags": "hero, split, cta, responsive",
+      "description": "Hero section with image on the right and dual call-to-action buttons",
+      "snippet": "export function HeroSplit() {\n  return (\n    <section className=\"grid grid-cols-2 gap-8 py-24 px-4\">\n      <div>\n        <h1 className=\"text-5xl font-bold\">Main Heading</h1>\n        <div className=\"mt-8 flex gap-4\">\n          <a href=\"#\" className=\"bg-primary text-white px-6 py-3 rounded-lg\">Get Started</a>\n          <a href=\"#\" className=\"border border-primary px-6 py-3 rounded-lg\">Learn More</a>\n        </div>\n      </div>\n      <img src=\"/hero.png\" alt=\"Hero illustration\" className=\"rounded-xl\" />\n    </section>\n  );\n}",
+      "css_snippet": "@theme {\n  --color-primary: #6366f1;\n}"
+    }
+  }
+}
+```
+
+**Response**
+
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Hero Split",
+  "created_at": "2026-03-22T10:00:00Z"
+}
+```
+
+<Note>
+  Embedding generation is non-blocking. The tool returns immediately after the database insert. The vector embedding is written asynchronously; it will be available for semantic search after Ollama finishes processing (typically under 1 second for short texts).
+</Note>
+
+---
+
+## list_patterns
+
+Queries the pattern library using one of three search modes. The mode is auto-detected based on the input, but can be set explicitly.
+
+### Search modes
+
+| Mode | Activated when | Mechanism |
+|------|---------------|-----------|
+| `filter` | No `query` provided | `SQL WHERE` with exact-match filters on `domain`, `framework`, `css_mode` |
+| `fts` | `query` is provided | FTS5 full-text search over `name`, `tags`, `description` |
+| `semantic` | `query` provided + Ollama reachable | Vector ANN via `vector_top_k('patterns_vec_idx', ...)` with fallback to FTS5 |
+
+**Auto-detection logic:**
+- If `mode` is omitted and `query` is empty → `filter`
+- If `mode` is omitted and `query` is non-empty → `fts`
+- If `mode: "semantic"` is set but Ollama is unavailable → falls back to `fts`
+- If `mode: "semantic"` is set but `query` is empty → falls back to `filter`
+
+### Parameters
+
+<ParamField body="query" type="string">
+  Search terms for FTS or semantic mode. Supports FTS5 boolean operators (`AND`, `OR`, `NOT`) and prefix matching in `fts` mode, or natural language in `semantic` mode.
+</ParamField>
+
+<ParamField body="mode" type="string">
+  Explicit search mode override. Accepted values: `filter`, `fts`, `semantic`. Omit to use auto-detection.
+</ParamField>
+
+<ParamField body="domain" type="string">
+  Filter results to a specific domain. Accepted values: `frontend`, `backend`, `fullstack`, `devops`, `any`.
+</ParamField>
+
+<ParamField body="framework" type="string">
+  Filter results to a specific framework. Accepted values: `spa-vite`, `astro`, `next`, `sveltekit`, `nuxt`, `vanilla`.
+</ParamField>
+
+<ParamField body="css_mode" type="string">
+  Filter results to a specific CSS mode. Accepted values: `tailwind-v4`, `plain-css`.
+</ParamField>
+
+<ParamField body="limit" type="integer">
+  Maximum number of patterns to return. Defaults to `20`.
+</ParamField>
+
+### Response
+
+<ResponseField name="patterns" type="array">
+  List of matching pattern records.
+
+  <Expandable title="pattern fields">
+    <ResponseField name="id" type="string">UUID v4 of the pattern.</ResponseField>
+    <ResponseField name="name" type="string">Pattern name.</ResponseField>
+    <ResponseField name="domain" type="string">Domain scope.</ResponseField>
+    <ResponseField name="category" type="string">Pattern category.</ResponseField>
+    <ResponseField name="framework" type="string">Target framework.</ResponseField>
+    <ResponseField name="css_mode" type="string">CSS mode.</ResponseField>
+    <ResponseField name="tags" type="string">Comma-separated tags.</ResponseField>
+    <ResponseField name="description" type="string">Pattern description.</ResponseField>
+    <ResponseField name="created_at" type="string">ISO 8601 creation timestamp.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="total" type="integer">
+  Number of patterns returned (equal to `len(patterns)`).
+</ResponseField>
+
+### Examples
+
+<Tabs>
+  <Tab title="Filter (no query)">
+    Retrieve all Next.js Tailwind v4 patterns:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "list_patterns",
+        "arguments": {
+          "framework": "next",
+          "css_mode": "tailwind-v4",
+          "limit": 10
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "patterns": [
+        {
+          "id": "550e8400-e29b-41d4-a716-446655440000",
+          "name": "Hero Split",
+          "domain": "frontend",
+          "category": "landing",
+          "framework": "next",
+          "css_mode": "tailwind-v4",
+          "tags": "hero, split, cta, responsive",
+          "description": "Hero section with image on the right and dual call-to-action buttons",
+          "created_at": "2026-03-22T10:00:00Z"
+        }
+      ],
+      "total": 1
+    }
+    ```
+  </Tab>
+  <Tab title="FTS search">
+    Search for navigation patterns that collapse on mobile:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "list_patterns",
+        "arguments": {
+          "query": "navigation mobile collapse",
+          "mode": "fts",
+          "domain": "frontend",
+          "limit": 5
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Semantic search">
+    Find patterns similar in meaning to a natural language description:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "tools/call",
+      "params": {
+        "name": "list_patterns",
+        "arguments": {
+          "query": "navigation that collapses on mobile",
+          "mode": "semantic",
+          "domain": "frontend",
+          "limit": 5
+        }
+      }
+    }
+    ```
+
+    <Note>
+      Semantic search requires Ollama running locally with the `nomic-embed-text` model pulled. If Ollama is not reachable, the tool falls back to FTS5 automatically with no error.
+    </Note>
+  </Tab>
+</Tabs>
+
+For Ollama setup and semantic search configuration, see [Semantic Search](/guides/semantic-search).

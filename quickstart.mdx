@@ -1,80 +1,201 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get a working DevForge MCP tool call in under 5 minutes."
 ---
 
-## Get started in three steps
-
-Get your documentation site running locally and make your first customization.
-
-### Step 1: Set up your local environment
-
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+This guide takes you from zero to a live MCP tool call. You will install DevForge, create the config file, verify the server starts correctly, and invoke your first tool.
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  This guide uses Homebrew for installation. If you prefer to build from source, follow the [Installation](/installation) guide first, then return here at [Step 3](#step-3-verify-the-server).
 </Note>
+
+<Steps>
+  <Step title="Install DevForge">
+    Install the MCP server, CLI/TUI, and media engine in one command:
+
+    ```bash
+    brew install https://raw.githubusercontent.com/GustavoGutierrez/devforge-mcp/homebrew-tap/Formula/devforge.rb
+    ```
+
+    This installs three binaries: `devforge-mcp`, `devforge`, and `dpf`.
+
+    <Tip>
+      If you already have the tap configured, run `brew update && brew upgrade devforge` instead.
+    </Tip>
+  </Step>
+
+  <Step title="Create the config file">
+    The MCP server and CLI share a single config file. Create it with the minimum required structure:
+
+    ```bash
+    mkdir -p ~/.config/devforge
+    cat > ~/.config/devforge/config.json <<'EOF'
+    {
+      "gemini_api_key": "",
+      "ollama_url": "http://localhost:11434",
+      "embedding_model": "nomic-embed-text"
+    }
+    EOF
+    chmod 600 ~/.config/devforge/config.json
+    ```
+
+    You can leave `gemini_api_key` empty for now — it is only required for `generate_ui_image` and `ui2md`.
+  </Step>
+
+  <Step title="Verify the server starts">
+    Send a JSON-RPC `initialize` message directly on stdin to confirm the server is working:
+
+    ```bash
+    echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke-test","version":"0.1"}}}' \
+      | devforge-mcp
+    ```
+
+    You should see a JSON response like:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "serverInfo": {
+          "name": "devforge-mcp",
+          "version": "1.1.3"
+        }
+      }
+    }
+    ```
+
+    A `"result"` with `"serverInfo"` confirms the server initialized correctly.
+  </Step>
+
+  <Step title="Connect to your AI client">
+    Add DevForge to your AI client's MCP configuration. Choose your client:
+
+    <Tabs>
+      <Tab title="Claude Code">
+        ```bash
+        claude mcp add devforge ~/.local/bin/devforge-mcp \
+          -e DEV_FORGE_CONFIG=~/.config/devforge/config.json
+        ```
+      </Tab>
+      <Tab title="VS Code">
+        Add to `.vscode/mcp.json` in your project (or the global settings):
+
+        ```json
+        {
+          "servers": {
+            "devforge": {
+              "type": "stdio",
+              "command": "/home/youruser/.local/bin/devforge-mcp",
+              "env": {
+                "DEV_FORGE_CONFIG": "/home/youruser/.config/devforge/config.json"
+              }
+            }
+          }
+        }
+        ```
+      </Tab>
+      <Tab title="OpenCode">
+        Add to `~/.config/opencode/config.json`:
+
+        ```json
+        {
+          "mcp": {
+            "devforge": {
+              "type": "local",
+              "command": ["devforge-mcp"],
+              "env": {
+                "DEV_FORGE_CONFIG": "~/.config/devforge/config.json"
+              }
+            }
+          }
+        }
+        ```
+      </Tab>
+    </Tabs>
+
+    For full client-specific instructions, see [Connect to AI clients](/connect/overview).
+  </Step>
+
+  <Step title="Send your first tool call">
+    Once your AI client is connected, ask it to call `suggest_color_palettes`. This tool has no external dependencies — it works immediately without `dpf`, Ollama, or a Gemini API key.
+
+    Ask your AI client:
+
+    > Call the `suggest_color_palettes` tool with `use_case: "SaaS dashboard"`, `mood: "professional"`, and `count: 2`.
+
+    DevForge will return a response like:
+
+    ```json
+    {
+      "palettes": [
+        {
+          "name": "SaaS Indigo",
+          "description": "Modern indigo palette for SaaS dashboards...",
+          "tokens": {
+            "background": "#ffffff",
+            "surface": "#f8fafc",
+            "primary": "#6366f1",
+            "primary-soft": "#eef2ff",
+            "accent": "#f59e0b",
+            "text": "#1e293b",
+            "muted": "#64748b"
+          }
+        },
+        {
+          "name": "Fintech Calm Blue",
+          "description": "Clean blue palette suited for financial tools...",
+          "tokens": {
+            "background": "#f8fafc",
+            "surface": "#ffffff",
+            "primary": "#2563eb",
+            "primary-soft": "#dbeafe",
+            "accent": "#0ea5e9",
+            "text": "#0f172a",
+            "muted": "#64748b"
+          }
+        }
+      ]
+    }
+    ```
+
+    Each palette contains seven semantic tokens ready to use in your design system.
+  </Step>
+</Steps>
+
+## What you can do next
+
+<CardGroup cols={2}>
+  <Card title="Connect to AI clients" icon="plug" href="/connect/overview">
+    Detailed setup instructions for Claude Code, VS Code, OpenCode, and Claude Desktop.
+  </Card>
+  <Card title="UI & Design tools" icon="palette" href="/tools/ui-design/analyze-layout">
+    Audit layouts, generate scaffolds, manage tokens, and store reusable patterns.
+  </Card>
+  <Card title="Media processing" icon="image" href="/tools/media/images">
+    Optimize images, generate favicon packs, transcode video, and normalize audio.
+  </Card>
+  <Card title="Developer utilities" icon="code" href="/tools/utilities/text-encoding">
+    Browse all 48 stateless utility tools for encoding, cryptography, HTTP, and more.
+  </Card>
+</CardGroup>
+
+## Tool dependency reference
+
+Some tools require additional setup. Use this table to know what you need before calling a tool:
+
+| Tool group | Example tools | Requires |
+|------------|---------------|---------|
+| UI & Design | `suggest_color_palettes`, `analyze_layout`, `suggest_layout`, `manage_tokens` | Nothing beyond the server |
+| Pattern storage | `store_pattern`, `list_patterns` | Initialized database (`make db-init`) |
+| Semantic search | `list_patterns` with `mode: "semantic"` | Ollama + `nomic-embed-text` |
+| Image processing | `optimize_images`, `generate_favicon`, `image_resize` | `bin/dpf` executable |
+| Video / audio | `video_transcode`, `audio_normalize` | `bin/dpf` + FFmpeg 6.0+ |
+| AI image generation | `generate_ui_image`, `ui2md` | `gemini_api_key` in config |
+| Developer utilities | All 48 utility tools | Nothing beyond the server |
+
+<Tip>
+  Start with the UI & Design tools and developer utilities — they have no external dependencies and work immediately after installation.
+</Tip>

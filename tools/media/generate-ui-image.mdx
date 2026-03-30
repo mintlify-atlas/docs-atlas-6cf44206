@@ -1,0 +1,239 @@
+---
+title: "AI Image Generation"
+description: "Reference for generate_ui_image and ui2md — tools that use Google Gemini to generate and analyze UI images."
+keywords: ["gemini", "ai", "image generation", "wireframe", "mockup", "ui2md", "design spec", "screenshot"]
+---
+
+Both tools in this group communicate with the **Google Gemini API**. They require a valid `gemini_api_key` to be configured before use.
+
+<Note>
+  Use `configure_gemini` to set your API key. The key is stored in `~/.config/devforge/config.json` and hot-reloaded into the running server — no restart is needed.
+</Note>
+
+---
+
+## configure_gemini
+
+Save or update the Google Gemini API key. The key is written to `~/.config/devforge/config.json` with `0600` permissions and immediately applied to the live server via an in-memory hot-reload callback — no server restart required.
+
+**Parameters**
+
+<ParamField body="api_key" type="string" required>
+  Your Google Gemini API key (e.g., `AIzaSyXXXXXXXXXX`).
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="config_path" type="string">
+  Absolute path to the config file where the key was saved.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Confirmation string. Returns `"saved"` on success.
+</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "api_key": "AIzaSyXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+}
+```
+
+```json Output
+{
+  "config_path": "/home/user/.config/devforge/config.json",
+  "status": "saved"
+}
+```
+
+</CodeGroup>
+
+<Tip>
+  The hot-reload mechanism uses a `sync.RWMutex`-protected callback. The key is read fresh on every tool invocation, so you can rotate keys without restarting the MCP server.
+</Tip>
+
+---
+
+## generate_ui_image
+
+Generate a UI image — wireframe, mockup, or illustration — from a natural-language prompt using Google Gemini's image generation capabilities.
+
+Image data is received from the Gemini API as raw bytes and written directly to the `output_path`. The output directory is created automatically if it does not exist.
+
+**Default model**: `gemini-2.5-flash-image`. Override by setting `image_model` in `~/.config/devforge/config.json`.
+
+<Note>
+  Requires `gemini_api_key` to be configured via `configure_gemini` or directly in `~/.config/devforge/config.json`.
+</Note>
+
+**Parameters**
+
+<ParamField body="prompt" type="string" required>
+  Description of the UI to generate. Be specific about layout, components, color scheme, and content.
+</ParamField>
+
+<ParamField body="style" type="string" required>
+  Visual style of the generated image:
+
+  | Value | Prompt prefix used |
+  |-------|-------------------|
+  | `wireframe` | "Create a clean wireframe UI sketch of:" |
+  | `mockup` | "Create a high-fidelity UI mockup of:" |
+  | `illustration` | "Create a colorful UI illustration of:" |
+</ParamField>
+
+<ParamField body="output_path" type="string" required>
+  File path where the generated image is saved. The parent directory is created automatically if it does not exist.
+</ParamField>
+
+<ParamField body="width" type="number" default="1280">
+  Desired image width in pixels. Passed as a hint in the prompt.
+</ParamField>
+
+<ParamField body="height" type="number" default="720">
+  Desired image height in pixels. Passed as a hint in the prompt.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="path" type="string">
+  Absolute or relative path where the image was saved (matches `output_path`).
+</ResponseField>
+
+<ResponseField name="width" type="number">
+  Width used in the generation prompt.
+</ResponseField>
+
+<ResponseField name="height" type="number">
+  Height used in the generation prompt.
+</ResponseField>
+
+<ResponseField name="prompt_used" type="string">
+  The complete prompt sent to Gemini, including the style prefix and dimension hint. Useful for reproducing or iterating on a generation.
+</ResponseField>
+
+**Example**
+
+<CodeGroup>
+
+```json Input — wireframe
+{
+  "prompt": "SaaS dashboard with sidebar navigation, KPI cards, and a line chart",
+  "style": "wireframe",
+  "output_path": "assets/generated/dashboard-wireframe.png",
+  "width": 1280,
+  "height": 720
+}
+```
+
+```json Output
+{
+  "path": "assets/generated/dashboard-wireframe.png",
+  "width": 1280,
+  "height": 720,
+  "prompt_used": "Create a clean wireframe UI sketch of: SaaS dashboard with sidebar navigation, KPI cards, and a line chart. Size: 1280x720 pixels. Clean UI design."
+}
+```
+
+```json Input — mockup
+{
+  "prompt": "E-commerce product page with hero image, price, reviews, and add-to-cart button",
+  "style": "mockup",
+  "output_path": "assets/generated/product-mockup.png",
+  "width": 1440,
+  "height": 900
+}
+```
+
+```json Output
+{
+  "path": "assets/generated/product-mockup.png",
+  "width": 1440,
+  "height": 900,
+  "prompt_used": "Create a high-fidelity UI mockup of: E-commerce product page with hero image, price, reviews, and add-to-cart button. Size: 1440x900 pixels. Clean UI design."
+}
+```
+
+</CodeGroup>
+
+---
+
+## ui2md
+
+Analyze a UI screenshot and generate a structured Markdown design specification. The tool sends the image to Gemini along with a detailed frontend engineering prompt, then parses the YAML response and writes the result as a `.md` file.
+
+The generated spec covers layout structure, color palette (hex values), typography hierarchy, component details (border-radius, box-shadow, hover/focus states), and implementation notes for CSS or Tailwind.
+
+<Note>
+  Requires `gemini_api_key` to be configured. The tool uses `gemini-2.5-flash-preview-05-20` by default (configurable via `image_model` in config).
+</Note>
+
+**Supported image formats**: PNG, JPEG, GIF, WebP.
+
+**Parameters**
+
+<ParamField body="image_path" type="string" required>
+  Path to the UI screenshot to analyze. Accepted formats: `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`.
+</ParamField>
+
+<ParamField body="output_dir" type="string">
+  Directory where the generated Markdown file is saved. Defaults to the directory containing `image_path`. Created automatically if it does not exist.
+</ParamField>
+
+**Response fields**
+
+<ResponseField name="file_path" type="string">
+  Path to the generated Markdown file. The filename is auto-generated by Gemini in kebab-case with a Unix timestamp suffix (e.g., `dashboard-design-1748000000.md`).
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Human-readable name of the design as identified by Gemini (e.g., `"SaaS Dashboard — Dark Theme"`).
+</ResponseField>
+
+**Generated Markdown structure**
+
+The output file follows this schema:
+
+```markdown
+# Descripción Técnica del Diseño UI
+- [General description of the design, style, and purpose]
+
+# Layout y Estructura
+- [Containers, grid/flex, alignments, and main spacings]
+
+# Paleta de Colores
+- [Backgrounds, text, primary/secondary colors, and borders in HEX]
+
+# Tipografía
+- [Size hierarchy, font weights, and inferred font families]
+
+# Componentes y Estilos
+- [Inputs, buttons, cards: border-radius, box-shadow, hover/focus states]
+```
+
+**Example**
+
+<CodeGroup>
+
+```json Input
+{
+  "image_path": "screenshots/dashboard.png",
+  "output_dir": "docs/design-specs"
+}
+```
+
+```json Output
+{
+  "file_path": "docs/design-specs/saas-dashboard-dark-1748021400.md",
+  "name": "SaaS Dashboard — Dark Theme"
+}
+```
+
+</CodeGroup>
+
+<Tip>
+  Combine `generate_ui_image` and `ui2md` in sequence: generate a mockup first, then pass the output path to `ui2md` to produce a Markdown spec that developers can implement directly.
+</Tip>

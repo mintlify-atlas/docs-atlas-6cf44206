@@ -1,0 +1,140 @@
+---
+title: 'Claude Code'
+description: 'Connect DevForge MCP to Claude Code using the CLI wizard, claude mcp add, a project .mcp.json, or a manual ~/.claude.json edit.'
+keywords: ['claude code', 'mcp', 'devforge', 'stdio', 'claude mcp add', '.mcp.json']
+---
+
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code) supports MCP servers through a global user config (`~/.claude.json`) or a project-level `.mcp.json` file. DevForge provides four options for registering the server — pick the one that fits your workflow.
+
+<Note>
+No restart is required. After any of the setup options below, start a new `claude` session and the `devforge` tools are available immediately.
+</Note>
+
+---
+
+## Before you start
+
+You need the absolute path to the `devforge-mcp` binary. Run:
+
+```bash
+which devforge-mcp
+```
+
+Replace `/home/YOUR_USERNAME/.local/bin/devforge-mcp` in the examples below with the path returned by that command.
+
+---
+
+## Option A — Interactive TUI wizard (recommended)
+
+The DevForge CLI includes an interactive Bubble Tea wizard that auto-detects your binary path, lets you choose a scope (global or project-local), and writes the config for you.
+
+<Steps>
+  <Step title="Launch the DevForge CLI">
+    ```bash
+    ./devforge
+    ```
+
+    Or use the setup script directly:
+
+    ```bash
+    bash scripts/setup-mcp-client.sh
+    ```
+  </Step>
+  <Step title="Navigate to Setup MCP Clients">
+    In the TUI menu, select **Setup MCP Clients**.
+  </Step>
+  <Step title="Select Claude Code">
+    Choose **Claude Code** from the client list. Select option `3` if using the shell script.
+  </Step>
+  <Step title="Choose scope and confirm">
+    Select **Global** to write to `~/.claude.json`, or **Project-local** to write `.mcp.json` in the current directory. The wizard auto-detects your binary path and confirms before writing.
+  </Step>
+</Steps>
+
+The wizard auto-detects:
+- Homebrew installations (Linuxbrew, macOS ARM, macOS Intel)
+- Binary location via `which`
+- Common installation directories
+
+---
+
+## Option B — `claude mcp add` command
+
+If you prefer the command line, use the `claude mcp add` subcommand to register the server. This writes the entry to `~/.claude.json` automatically.
+
+```bash
+claude mcp add devforge /home/YOUR_USERNAME/.local/bin/devforge-mcp \
+  -e DEV_FORGE_CONFIG=/home/YOUR_USERNAME/.config/devforge/config.json
+```
+
+Verify the registration succeeded:
+
+```bash
+claude mcp list
+```
+
+You should see `devforge` in the output.
+
+---
+
+## Option C — Project-level `.mcp.json`
+
+A `.mcp.json` file at the workspace root is scoped to that project and can be committed to the repository so the whole team shares the same MCP configuration.
+
+Create `.mcp.json` at your workspace root:
+
+```json
+{
+  "mcpServers": {
+    "devforge": {
+      "command": "/home/YOUR_USERNAME/.local/bin/devforge-mcp",
+      "args": [],
+      "env": {
+        "DEV_FORGE_CONFIG": "/home/YOUR_USERNAME/.config/devforge/config.json"
+      }
+    }
+  }
+}
+```
+
+<Tip>
+Commit this file to your repository. Team members only need to update the `command` path to match their own installation.
+</Tip>
+
+---
+
+## Option D — Manual edit of `~/.claude.json`
+
+You can edit the global Claude Code config file directly. Open `~/.claude.json` and add (or merge) the `mcpServers` block:
+
+```json
+{
+  "mcpServers": {
+    "devforge": {
+      "command": "/home/YOUR_USERNAME/.local/bin/devforge-mcp",
+      "args": [],
+      "env": {
+        "DEV_FORGE_CONFIG": "/home/YOUR_USERNAME/.config/devforge/config.json"
+      }
+    }
+  }
+}
+```
+
+If `~/.claude.json` already has other MCP servers, add the `"devforge"` key alongside them inside the existing `mcpServers` object.
+
+---
+
+## Verification
+
+After any of the four options, verify the server is registered:
+
+```bash
+claude mcp list
+```
+
+Then start a new `claude` session. The `devforge` tools are available immediately — no restart required.
+
+<Warning>
+The `DEV_FORGE_CONFIG` environment variable in the config is optional. If you omit it, the server falls back to the auto-detected Homebrew path or the XDG default at `~/.config/devforge/config.json`. Only include it if you need to point to a non-default config location.
+</Warning>

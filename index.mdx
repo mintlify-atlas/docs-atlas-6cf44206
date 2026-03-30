@@ -1,97 +1,94 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "DevForge MCP"
+description: "One forge for every stage of your dev workflow. A Go-based MCP server and CLI/TUI toolkit that connects AI clients to 80+ developer tools for UI design, media processing, cryptography, and more."
 ---
 
-## Setting up
+DevForge MCP is a Go-based [Model Context Protocol](https://modelcontextprotocol.io) server that connects any MCP-compatible AI client — Claude, VS Code Copilot, OpenCode, Cursor — to a rich toolkit spanning the full software development lifecycle. From layout audits and design token management to image optimization and cryptographic utilities, DevForge runs as a local stdio server that your AI agent calls directly.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install via Homebrew or build from source on Linux and macOS
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Connect DevForge to your AI client and call your first tool in minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Connect to AI Clients" icon="plug" href="/connect/overview">
+    Configure Claude Code, VS Code Copilot, OpenCode, and Claude Desktop
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Tools Reference" icon="wrench" href="/tools/ui-design/analyze-layout">
+    Browse all 80+ MCP tools organized by category
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What DevForge MCP does
 
-Everything you need to create world-class documentation.
+DevForge exposes tools across every phase of development — all callable by your AI agent or from the CLI.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="UI & Design" icon="palette" href="/tools/ui-design/analyze-layout">
+    Audit layouts, generate scaffolds, manage design tokens, and suggest color palettes for Tailwind v4 and plain CSS
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Media Processing" icon="image" href="/tools/media/images">
+    Optimize images, transcode video, normalize audio, and generate complete favicon packs via the Rust-powered DevPixelForge engine
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Developer Utilities" icon="code" href="/tools/utilities/text-encoding">
+    48 stateless tools for text encoding, data format conversion, cryptography, HTTP, date/time, file operations, and code formatting
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Get started in 3 steps
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install DevForge">
+    Install all three components — the MCP server, CLI/TUI, and media engine — via Homebrew:
+
+    ```bash
+    brew install https://raw.githubusercontent.com/GustavoGutierrez/devforge-mcp/homebrew-tap/Formula/devforge.rb
+    ```
+
+    Or [build from source](/installation#from-source) with Go 1.24+.
+  </Step>
+  <Step title="Create your config file">
+    DevForge reads a shared config file used by both the MCP server and CLI:
+
+    ```bash
+    mkdir -p ~/.config/devforge
+    cat > ~/.config/devforge/config.json <<'EOF'
+    {
+      "gemini_api_key": "",
+      "ollama_url": "http://localhost:11434",
+      "embedding_model": "nomic-embed-text"
+    }
+    EOF
+    chmod 600 ~/.config/devforge/config.json
+    ```
+  </Step>
+  <Step title="Connect your AI client">
+    Add DevForge to your MCP client config. For Claude Code:
+
+    ```bash
+    claude mcp add devforge ~/.local/bin/devforge-mcp \
+      -e DEV_FORGE_CONFIG=~/.config/devforge/config.json
+    ```
+
+    See [Connect to AI Clients](/connect/overview) for VS Code, OpenCode, and Claude Desktop setup.
+  </Step>
+</Steps>
+
+## Key capabilities
+
+| Category | Tools | Description |
+|----------|-------|-------------|
+| **UI & Design** | `analyze_layout`, `suggest_layout`, `manage_tokens`, `store_pattern`, `list_patterns`, `suggest_color_palettes` | Layout auditing and generation for Vite, Astro, Next.js, SvelteKit, Nuxt |
+| **Images** | `optimize_images`, `generate_favicon`, `image_resize`, `image_crop`, + 8 more | Compress, convert, resize, watermark, and generate srcsets |
+| **Video** | `video_transcode`, `video_resize`, `video_trim`, `video_thumbnail`, `video_profile` | FFmpeg-powered video processing |
+| **Audio** | `audio_transcode`, `audio_trim`, `audio_normalize`, `audio_silence_trim` | Audio format conversion and loudness normalization |
+| **Text & Encoding** | `text_escape`, `text_slug`, `text_uuid`, `text_base64`, + 3 more | String transformations and encoding operations |
+| **Data Format** | `data_json_format`, `data_yaml_convert`, `data_csv_convert`, + 3 more | Parse, convert, validate, and diff structured data |
+| **Security** | `crypto_hash`, `crypto_hmac`, `crypto_jwt`, `crypto_password`, + 3 more | Hashing, signing, JWT, key generation, secret redaction |
+| **HTTP** | `http_request`, `http_curl_convert`, `http_webhook_replay`, + 2 more | Execute requests, convert curl commands, sign URLs |
+| **Code** | `code_format`, `code_metrics`, `code_template` | Format and analyze Go, TypeScript, JSON, HTML, CSS |
+
+<Note>
+  DevForge uses the **MCP stdio transport** — your AI client spawns it as a child process and communicates via stdin/stdout. There is no HTTP server to run or port to open.
+</Note>

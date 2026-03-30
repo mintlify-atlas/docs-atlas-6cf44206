@@ -1,0 +1,498 @@
+---
+title: "Date & Time"
+description: "4 stateless tools for timestamp conversion, duration math, cron expression parsing, and date range generation."
+---
+
+<Note>
+  All date and time tools are stateless and deterministic (except `time_cron` and `time_diff` when using the current time as a reference). Timezone handling uses IANA timezone names.
+</Note>
+
+<AccordionGroup>
+
+<Accordion title="time_convert">
+
+Convert a timestamp between different formats. When `from_format` is omitted, the input format is auto-detected.
+
+**Format reference**
+
+| Format | Example |
+|--------|---------|
+| `unix` | `1710498600` |
+| `unix_ms` | `1710498600000` |
+| `iso8601` | `2024-03-15T10:30:00+00:00` |
+| `rfc3339` | `2024-03-15T10:30:00Z` |
+| `human` | `Mar 15, 2024 10:30:00 UTC` |
+
+**Auto-detection rules**
+
+- Numeric strings `> 1,000,000,000,000` → `unix_ms`
+- Other numeric strings → `unix`
+- Other strings: tries `rfc3339`, `iso8601`, `human` layouts in order
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  Timestamp to convert.
+</ParamField>
+
+<ParamField body="from_format" type="string" default="auto">
+  Source format. One of: `unix`, `unix_ms`, `iso8601`, `rfc3339`, `human`, `auto`.
+</ParamField>
+
+<ParamField body="to_format" type="string" default="rfc3339">
+  Target format. One of: `unix`, `unix_ms`, `iso8601`, `rfc3339`, `human`.
+</ParamField>
+
+<ParamField body="timezone" type="string" default="UTC">
+  IANA timezone name for output formatting, e.g. `America/New_York`, `Europe/Berlin`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="result" type="string">
+  The converted timestamp in the requested format.
+</ResponseField>
+
+<ResponseField name="from_format" type="string">
+  The source format that was used (or detected).
+</ResponseField>
+
+<ResponseField name="to_format" type="string">
+  The target format that was applied.
+</ResponseField>
+
+<ResponseField name="timezone" type="string">
+  The timezone applied to the output.
+</ResponseField>
+
+<Tabs>
+  <Tab title="Unix → RFC3339">
+    ```json
+    {
+      "tool": "time_convert",
+      "arguments": {
+        "input": "1710498600",
+        "from_format": "unix",
+        "to_format": "rfc3339",
+        "timezone": "UTC"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "result": "2024-03-15T10:30:00Z",
+      "from_format": "unix",
+      "to_format": "rfc3339",
+      "timezone": "UTC"
+    }
+    ```
+  </Tab>
+  <Tab title="ISO8601 → Unix ms">
+    ```json
+    {
+      "tool": "time_convert",
+      "arguments": {
+        "input": "2024-03-15T10:30:00Z",
+        "to_format": "unix_ms"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "result": "1710498600000",
+      "from_format": "rfc3339",
+      "to_format": "unix_ms",
+      "timezone": "UTC"
+    }
+    ```
+  </Tab>
+  <Tab title="With timezone">
+    ```json
+    {
+      "tool": "time_convert",
+      "arguments": {
+        "input": "2024-03-15T10:30:00Z",
+        "to_format": "human",
+        "timezone": "America/New_York"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "result": "Mar 15, 2024 06:30:00 EDT",
+      "from_format": "rfc3339",
+      "to_format": "human",
+      "timezone": "America/New_York"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="time_diff">
+
+Calculate the difference between two timestamps, or add/subtract a duration from a timestamp.
+
+**Duration formats**
+
+| Format | Example | Description |
+|--------|---------|-------------|
+| Go duration | `2h30m`, `90s`, `1h30m45s` | Standard Go `time.Duration` string |
+| English | `3 days`, `1 week`, `30 minutes` | `<n> <unit>` where unit is singular or plural |
+
+Supported English units: `second`, `minute`, `hour`, `day`, `week` (plurals accepted).
+
+**Parameters**
+
+<ParamField body="start" type="string" required>
+  Start timestamp in ISO 8601 or RFC 3339 format.
+</ParamField>
+
+<ParamField body="end" type="string">
+  End timestamp. Required when `operation` is `diff`.
+</ParamField>
+
+<ParamField body="operation" type="string" default="diff">
+  Operation to perform. One of: `diff`, `add`, `subtract`.
+</ParamField>
+
+<ParamField body="duration" type="string">
+  Duration string for `add` and `subtract` operations. Accepts Go format (`2h30m`) or English (`3 days`).
+</ParamField>
+
+<ParamField body="unit" type="string" default="auto">
+  Preferred unit for diff output. One of: `auto`, `seconds`, `minutes`, `hours`, `days`, `weeks`.
+</ParamField>
+
+**Response — diff**
+
+<ResponseField name="seconds" type="number">
+  Duration in seconds.
+</ResponseField>
+
+<ResponseField name="minutes" type="number">
+  Duration in minutes.
+</ResponseField>
+
+<ResponseField name="hours" type="number">
+  Duration in hours.
+</ResponseField>
+
+<ResponseField name="days" type="number">
+  Duration in days.
+</ResponseField>
+
+<ResponseField name="human" type="string">
+  Human-readable summary, e.g. `"1 day"`, `"2 hours 30 minutes"`.
+</ResponseField>
+
+**Response — add / subtract**
+
+<ResponseField name="result" type="string">
+  The resulting timestamp in RFC 3339 format.
+</ResponseField>
+
+<Tabs>
+  <Tab title="diff">
+    ```json
+    {
+      "tool": "time_diff",
+      "arguments": {
+        "start": "2024-01-01T00:00:00Z",
+        "end": "2024-01-03T12:00:00Z",
+        "operation": "diff"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "seconds": 216000.0,
+      "minutes": 3600.0,
+      "hours": 60.0,
+      "days": 2.5,
+      "human": "2 days 12 hours"
+    }
+    ```
+  </Tab>
+  <Tab title="add">
+    ```json
+    {
+      "tool": "time_diff",
+      "arguments": {
+        "start": "2024-01-01T00:00:00Z",
+        "operation": "add",
+        "duration": "2h30m"
+      }
+    }
+    ```
+
+    ```json
+    { "result": "2024-01-01T02:30:00Z" }
+    ```
+  </Tab>
+  <Tab title="subtract">
+    ```json
+    {
+      "tool": "time_diff",
+      "arguments": {
+        "start": "2024-01-10T00:00:00Z",
+        "operation": "subtract",
+        "duration": "3 days"
+      }
+    }
+    ```
+
+    ```json
+    { "result": "2024-01-07T00:00:00Z" }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="time_cron">
+
+Validate and describe a cron expression in plain English, or compute the next N execution times from a reference datetime.
+
+**Cron field formats**
+
+- **5 fields**: `<minute> <hour> <dom> <month> <dow>`
+- **6 fields**: `<second> <minute> <hour> <dom> <month> <dow>`
+
+**Supported syntax**
+
+| Token | Meaning |
+|-------|---------|
+| `*` | Every unit |
+| `*/N` | Every N units |
+| `N` | Specific value |
+| `N-M` | Range |
+| `N,M` | List |
+| `MON`, `TUE`, ... | Named weekdays |
+| `JAN`, `FEB`, ... | Named months |
+
+**Parameters**
+
+<ParamField body="expression" type="string" required>
+  Cron expression with 5 or 6 fields.
+</ParamField>
+
+<ParamField body="operation" type="string" default="describe">
+  Operation to perform. One of: `describe`, `next`.
+</ParamField>
+
+<ParamField body="count" type="number" default="5">
+  Number of next execution times to compute. Used only for `next` operation.
+</ParamField>
+
+<ParamField body="from" type="string">
+  Reference datetime for `next` computation in ISO 8601 format. Defaults to the current time.
+</ParamField>
+
+**Response — describe**
+
+<ResponseField name="description" type="string">
+  Plain-English description of the schedule.
+</ResponseField>
+
+<ResponseField name="valid" type="boolean">
+  `true` if the cron expression is syntactically valid.
+</ResponseField>
+
+**Response — next**
+
+<ResponseField name="next" type="string[]">
+  Array of next execution times in ISO 8601 format.
+</ResponseField>
+
+<ResponseField name="count" type="number">
+  Number of times returned.
+</ResponseField>
+
+<Tabs>
+  <Tab title="describe">
+    ```json
+    {
+      "tool": "time_cron",
+      "arguments": {
+        "expression": "0 9 * * *",
+        "operation": "describe"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "description": "At 9:00 AM, every day",
+      "valid": true
+    }
+    ```
+  </Tab>
+  <Tab title="next runs">
+    ```json
+    {
+      "tool": "time_cron",
+      "arguments": {
+        "expression": "*/15 * * * *",
+        "operation": "next",
+        "count": 5
+      }
+    }
+    ```
+
+    ```json
+    {
+      "next": [
+        "2024-01-01T00:00:00Z",
+        "2024-01-01T00:15:00Z",
+        "2024-01-01T00:30:00Z",
+        "2024-01-01T00:45:00Z",
+        "2024-01-01T01:00:00Z"
+      ],
+      "count": 5
+    }
+    ```
+  </Tab>
+  <Tab title="weekday schedule">
+    ```json
+    {
+      "tool": "time_cron",
+      "arguments": {
+        "expression": "0 9 * * MON-FRI",
+        "operation": "next",
+        "count": 3,
+        "from": "2024-01-01T00:00:00Z"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "next": [
+        "2024-01-01T09:00:00Z",
+        "2024-01-02T09:00:00Z",
+        "2024-01-03T09:00:00Z"
+      ],
+      "count": 3
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="time_date_range">
+
+Generate a list of dates between two ISO 8601 dates with a configurable step size. Result is capped at 1000 dates.
+
+<Note>
+  If the specified range would produce more than 1000 dates, the tool returns an error: `"date range would produce more than 1000 dates"`.
+</Note>
+
+**Parameters**
+
+<ParamField body="start" type="string" required>
+  Start date in `YYYY-MM-DD` format.
+</ParamField>
+
+<ParamField body="end" type="string" required>
+  End date in `YYYY-MM-DD` format. Must be on or after `start`.
+</ParamField>
+
+<ParamField body="step" type="string" default="day">
+  Step size between dates. One of: `day`, `week`, `month`.
+</ParamField>
+
+<ParamField body="format" type="string" default="iso8601">
+  Output date format. One of: `iso8601`, `unix`, `human`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="dates" type="string[]">
+  Array of date strings in the requested format.
+</ResponseField>
+
+<ResponseField name="count" type="number">
+  Total number of dates returned.
+</ResponseField>
+
+<Tabs>
+  <Tab title="daily">
+    ```json
+    {
+      "tool": "time_date_range",
+      "arguments": {
+        "start": "2024-01-01",
+        "end": "2024-01-05",
+        "step": "day"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "dates": ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"],
+      "count": 5
+    }
+    ```
+  </Tab>
+  <Tab title="weekly">
+    ```json
+    {
+      "tool": "time_date_range",
+      "arguments": {
+        "start": "2024-01-01",
+        "end": "2024-03-31",
+        "step": "week"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "dates": ["2024-01-01", "2024-01-08", "2024-01-15", "..."],
+      "count": 13
+    }
+    ```
+  </Tab>
+  <Tab title="monthly">
+    ```json
+    {
+      "tool": "time_date_range",
+      "arguments": {
+        "start": "2024-01-01",
+        "end": "2024-12-01",
+        "step": "month",
+        "format": "human"
+      }
+    }
+    ```
+
+    ```json
+    {
+      "dates": ["Jan 1, 2024", "Feb 1, 2024", "Mar 1, 2024", "..."],
+      "count": 12
+    }
+    ```
+  </Tab>
+</Tabs>
+
+**Error cases**
+
+| Condition | Error message |
+|-----------|---------------|
+| `start` missing | `"start is required"` |
+| `end` missing | `"end is required"` |
+| `end` before `start` | `"end must be on or after start"` |
+| Range > 1000 dates | `"date range would produce more than 1000 dates"` |
+| Invalid format | `"unsupported format ..."` |
+
+</Accordion>
+
+</AccordionGroup>

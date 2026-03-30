@@ -1,0 +1,273 @@
+---
+title: "manage_tokens"
+description: "Read, plan, and apply design tokens (colors, spacing, typography) for Tailwind v4 and plain CSS projects."
+keywords: ["manage_tokens", "design tokens", "css custom properties", "tailwind v4", "theme", "colors", "spacing", "typography"]
+---
+
+`manage_tokens` is a three-mode tool for managing design tokens stored in the database. Use it to read current tokens, preview a diff before committing changes, or apply a new token proposal directly.
+
+## Modes
+
+| Mode | Behavior | Persists to DB |
+|------|----------|----------------|
+| `read` | Returns current tokens from DB, or built-in defaults if the DB is empty | No |
+| `plan-update` | Computes a diff between current tokens and a `proposal` | No |
+| `apply-update` | Computes a diff and writes changes to the `tokens` table | Yes |
+
+## Parameters
+
+<ParamField body="mode" type="string" required>
+  Operation mode. Accepted values: `read`, `plan-update`, `apply-update`.
+</ParamField>
+
+<ParamField body="css_mode" type="string" required>
+  CSS strategy for the project. Accepted values: `tailwind-v4`, `plain-css`. Determines the format of the `instructions` output.
+</ParamField>
+
+<ParamField body="scope" type="string" required>
+  Token scope to operate on. Accepted values: `colors`, `spacing`, `typography`, `all`.
+</ParamField>
+
+<ParamField body="proposal" type="object">
+  Map of token key-value pairs to apply or preview. Required for `plan-update` and `apply-update` modes. Keys are CSS custom property names (e.g. `--color-primary`).
+</ParamField>
+
+## Default tokens
+
+When the database is empty, `manage_tokens` returns the following built-in defaults:
+
+<AccordionGroup>
+  <Accordion title="Colors (scope: colors)">
+    | Token | Default value |
+    |-------|--------------|
+    | `--color-primary` | `#3b82f6` |
+    | `--color-secondary` | `#8b5cf6` |
+    | `--color-background` | `#ffffff` |
+    | `--color-surface` | `#f8fafc` |
+    | `--color-text` | `#1e293b` |
+    | `--color-muted` | `#64748b` |
+  </Accordion>
+  <Accordion title="Spacing (scope: spacing)">
+    | Token | Default value |
+    |-------|--------------|
+    | `--spacing-xs` | `0.25rem` |
+    | `--spacing-sm` | `0.5rem` |
+    | `--spacing-md` | `1rem` |
+    | `--spacing-lg` | `2rem` |
+    | `--spacing-xl` | `4rem` |
+  </Accordion>
+  <Accordion title="Typography (scope: typography)">
+    | Token | Default value |
+    |-------|--------------|
+    | `--font-size-sm` | `0.875rem` |
+    | `--font-size-base` | `1rem` |
+    | `--font-size-lg` | `1.125rem` |
+    | `--font-size-xl` | `1.25rem` |
+    | `--font-size-2xl` | `1.5rem` |
+    | `--font-size-4xl` | `2.25rem` |
+  </Accordion>
+</AccordionGroup>
+
+## Response
+
+<ResponseField name="current_tokens" type="object">
+  Map of the current token values (from DB or defaults) at the time of the call.
+</ResponseField>
+
+<ResponseField name="diff" type="object">
+  Map of changed tokens. Each entry has `old` and `new` string values. Empty object for `read` mode.
+
+  ```json
+  {
+    "--color-primary": {
+      "old": "#3b82f6",
+      "new": "#6366f1"
+    }
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="instructions" type="string">
+  Ready-to-apply CSS snippet instructions:
+  - **`tailwind-v4`**: tokens formatted for the `@theme { }` block.
+  - **`plain-css`**: tokens formatted for the `:root { }` block.
+</ResponseField>
+
+## Examples
+
+<Tabs>
+  <Tab title="read">
+    Read all tokens for a Tailwind v4 project:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "manage_tokens",
+        "arguments": {
+          "mode": "read",
+          "css_mode": "tailwind-v4",
+          "scope": "colors"
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "current_tokens": {
+        "--color-primary": "#3b82f6",
+        "--color-secondary": "#8b5cf6",
+        "--color-background": "#ffffff",
+        "--color-surface": "#f8fafc",
+        "--color-text": "#1e293b",
+        "--color-muted": "#64748b"
+      },
+      "diff": {},
+      "instructions": "Apply tokens in @theme { } block in your global CSS file:\n\n@theme {\n  --color-primary: #3b82f6;\n  --color-secondary: #8b5cf6;\n  --color-background: #ffffff;\n  --color-surface: #f8fafc;\n  --color-text: #1e293b;\n  --color-muted: #64748b;\n}"
+    }
+    ```
+  </Tab>
+  <Tab title="plan-update">
+    Preview a color change without persisting:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "manage_tokens",
+        "arguments": {
+          "mode": "plan-update",
+          "css_mode": "tailwind-v4",
+          "scope": "colors",
+          "proposal": {
+            "--color-primary": "#6366f1",
+            "--color-secondary": "#a78bfa"
+          }
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "current_tokens": {
+        "--color-primary": "#3b82f6",
+        "--color-secondary": "#8b5cf6",
+        "--color-background": "#ffffff",
+        "--color-surface": "#f8fafc",
+        "--color-text": "#1e293b",
+        "--color-muted": "#64748b"
+      },
+      "diff": {
+        "--color-primary": {
+          "old": "#3b82f6",
+          "new": "#6366f1"
+        },
+        "--color-secondary": {
+          "old": "#8b5cf6",
+          "new": "#a78bfa"
+        }
+      },
+      "instructions": "Add or update in @theme { } block:\n{\"--color-primary\":\"#6366f1\",\"--color-secondary\":\"#a78bfa\"}"
+    }
+    ```
+  </Tab>
+  <Tab title="apply-update">
+    Persist spacing token changes to the database:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "tools/call",
+      "params": {
+        "name": "manage_tokens",
+        "arguments": {
+          "mode": "apply-update",
+          "css_mode": "plain-css",
+          "scope": "spacing",
+          "proposal": {
+            "--spacing-md": "1.25rem",
+            "--spacing-lg": "2.5rem"
+          }
+        }
+      }
+    }
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "current_tokens": {
+        "--spacing-xs": "0.25rem",
+        "--spacing-sm": "0.5rem",
+        "--spacing-md": "1.25rem",
+        "--spacing-lg": "2.5rem",
+        "--spacing-xl": "4rem"
+      },
+      "diff": {
+        "--spacing-md": {
+          "old": "1rem",
+          "new": "1.25rem"
+        },
+        "--spacing-lg": {
+          "old": "2rem",
+          "new": "2.5rem"
+        }
+      },
+      "instructions": "Add or update in :root { } block:\n{\"--spacing-md\":\"1.25rem\",\"--spacing-lg\":\"2.5rem\"}"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## CSS mode output format
+
+<CodeGroup>
+
+```css Tailwind v4 (@theme)
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #6366f1;
+  --color-secondary: #a78bfa;
+  --color-background: #ffffff;
+  --color-surface: #f8fafc;
+  --color-text: #1e293b;
+  --color-muted: #64748b;
+}
+```
+
+```css Plain CSS (:root)
+:root {
+  --color-primary: #6366f1;
+  --color-secondary: #a78bfa;
+  --color-background: #ffffff;
+  --color-surface: #f8fafc;
+  --color-text: #1e293b;
+  --color-muted: #64748b;
+}
+```
+
+</CodeGroup>
+
+<Warning>
+  Tailwind v4 does not support `tailwind.config.js`. All tokens must be declared inside the `@theme { }` block in your global CSS file. Do not use the legacy `theme.extend` object.
+</Warning>
+
+## Typical workflow
+
+1. Call `manage_tokens` with `mode: "read"` to inspect the current token state.
+2. Use `mode: "plan-update"` with a `proposal` to preview the diff before committing.
+3. If the diff looks correct, call again with `mode: "apply-update"` to persist the changes.
+4. Pass the `instructions` output directly to your global CSS file.

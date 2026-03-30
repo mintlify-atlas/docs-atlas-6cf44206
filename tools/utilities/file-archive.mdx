@@ -1,0 +1,302 @@
+---
+title: "File & Archive"
+description: "5 stateless tools for file checksums, zip/tar.gz archives, unified diffs, line-ending normalization, and hex dumps."
+---
+
+All tools in this group are stateless — no database writes, no external network calls.
+
+<AccordionGroup>
+
+<Accordion title="file_checksum — Calculate file checksum">
+
+Calculate the MD5, SHA-256, or SHA-512 checksum of a file. The file is read as a stream so large files are safe.
+
+**Parameters**
+
+<ParamField body="path" type="string" required>
+  Absolute or relative path to the target file.
+</ParamField>
+
+<ParamField body="algorithm" type="string">
+  Hash algorithm: `md5` | `sha256` | `sha512`. Default: `sha256`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="checksum" type="string">
+  Hex-encoded checksum string.
+</ResponseField>
+<ResponseField name="algorithm" type="string">
+  Algorithm used.
+</ResponseField>
+<ResponseField name="path" type="string">
+  Path of the file that was checksummed.
+</ResponseField>
+<ResponseField name="size_bytes" type="integer">
+  File size in bytes.
+</ResponseField>
+
+**Example**
+
+```json
+{
+  "path": "/home/user/downloads/archive.tar.gz",
+  "algorithm": "sha256"
+}
+```
+
+```json
+{
+  "checksum": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "algorithm": "sha256",
+  "path": "/home/user/downloads/archive.tar.gz",
+  "size_bytes": 204800
+}
+```
+
+</Accordion>
+
+<Accordion title="file_archive — Create or extract zip/tar.gz archives">
+
+Create or extract `zip` or `tar.gz` archives. Supports glob-based exclusion patterns. Zip-slip (path traversal) is prevented — extracted entries are always confined to the destination directory.
+
+**Parameters**
+
+<ParamField body="operation" type="string" required>
+  `create` | `extract`
+</ParamField>
+
+<ParamField body="format" type="string">
+  Archive format: `zip` | `tar.gz`. Default: `zip`.
+</ParamField>
+
+<ParamField body="source" type="string">
+  Source file or directory to archive. Required for `create`.
+</ParamField>
+
+<ParamField body="output" type="string">
+  Output archive path. Required for `create`.
+</ParamField>
+
+<ParamField body="archive" type="string">
+  Archive file to extract. Required for `extract`.
+</ParamField>
+
+<ParamField body="dest" type="string">
+  Destination directory. Required for `extract`.
+</ParamField>
+
+<ParamField body="exclude" type="string[]">
+  Glob patterns to exclude, e.g. `["*.log", "tmp/"]`. Default: `[]`.
+</ParamField>
+
+**Response (create)**
+
+<ResponseField name="archive" type="string">Path to the created archive.</ResponseField>
+<ResponseField name="files_added" type="integer">Number of files added.</ResponseField>
+<ResponseField name="size_bytes" type="integer">Archive size in bytes.</ResponseField>
+
+**Response (extract)**
+
+<ResponseField name="dest" type="string">Destination directory.</ResponseField>
+<ResponseField name="files_extracted" type="integer">Number of files extracted.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Create zip
+{
+  "operation": "create",
+  "format": "zip",
+  "source": "./dist",
+  "output": "./release/dist.zip",
+  "exclude": ["*.log", "*.tmp"]
+}
+```
+
+```json Extract tar.gz
+{
+  "operation": "extract",
+  "format": "tar.gz",
+  "archive": "./backups/2026-03-01.tar.gz",
+  "dest": "./restored"
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="file_diff — Generate unified diff">
+
+Generate a unified diff between two files or two text strings. Uses an LCS-based diff (Myers-style) with no external dependencies. Output follows the standard unified diff format.
+
+**Parameters**
+
+<ParamField body="a" type="string" required>
+  First file path (`file` mode) or text content (`text` mode).
+</ParamField>
+
+<ParamField body="b" type="string" required>
+  Second file path (`file` mode) or text content (`text` mode).
+</ParamField>
+
+<ParamField body="mode" type="string">
+  `file` | `text`. Default: `file`.
+</ParamField>
+
+<ParamField body="context_lines" type="integer">
+  Number of unchanged context lines around each hunk. Default: `3`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="diff" type="string">
+  Unified diff string. Empty string when inputs are identical.
+</ResponseField>
+<ResponseField name="additions" type="integer">Number of added lines.</ResponseField>
+<ResponseField name="deletions" type="integer">Number of removed lines.</ResponseField>
+
+**Example**
+
+```json
+{
+  "a": "./before.sql",
+  "b": "./after.sql",
+  "mode": "file",
+  "context_lines": 2
+}
+```
+
+```json
+{
+  "diff": "--- ./before.sql\n+++ ./after.sql\n@@ -3,5 +3,6 @@\n  SELECT\n -  name,\n +  name AS user_name,\n +  email,\n   FROM users;\n",
+  "additions": 2,
+  "deletions": 1
+}
+```
+
+</Accordion>
+
+<Accordion title="file_line_endings — Detect and normalize line endings">
+
+Detect, normalize, or convert line endings (LF / CRLF) in a file or text string.
+
+- **detect**: counts LF-only and CRLF occurrences and reports dominant style
+- **normalize** / **convert**: rewrites all endings to the specified `target`
+
+In `text` mode, result is returned inline. In `file` mode, the file is written to `output` (or overwritten if `output` is omitted).
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  File path (`file` mode) or raw text content (`text` mode).
+</ParamField>
+
+<ParamField body="mode" type="string">
+  `file` | `text`. Default: `file`.
+</ParamField>
+
+<ParamField body="operation" type="string">
+  `detect` | `normalize` | `convert`. Default: `detect`.
+</ParamField>
+
+<ParamField body="target" type="string">
+  Target line ending for normalize/convert: `lf` | `crlf`. Default: `lf`.
+</ParamField>
+
+<ParamField body="output" type="string">
+  Output file path (file mode only). Omit to overwrite input in-place.
+</ParamField>
+
+**Response (detect)**
+
+<ResponseField name="line_ending" type="string">`lf` | `crlf` | `mixed`</ResponseField>
+<ResponseField name="lf_count" type="integer">Number of LF-only line endings.</ResponseField>
+<ResponseField name="crlf_count" type="integer">Number of CRLF line endings.</ResponseField>
+
+**Response (normalize/convert — file mode)**
+
+<ResponseField name="output" type="string">Path to the output file.</ResponseField>
+<ResponseField name="lines_converted" type="integer">Number of lines converted.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json Detect
+{ "input": "./legacy/windows_file.txt", "mode": "file", "operation": "detect" }
+```
+
+```json Normalize CRLF to LF
+{
+  "input": "./legacy/windows_file.txt",
+  "mode": "file",
+  "operation": "normalize",
+  "target": "lf"
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="file_hex_view — Hex dump of binary files">
+
+Display binary file content or base64-encoded bytes as a formatted hex + ASCII dump. Output uses the standard hex dump format:
+
+```
+00000000  48 65 6c 6c 6f 20 57 6f  72 6c 64 0a  |Hello World.|
+```
+
+**Parameters**
+
+<ParamField body="input" type="string" required>
+  File path (`file` mode) or base64-encoded bytes (`base64` mode).
+</ParamField>
+
+<ParamField body="mode" type="string">
+  `file` | `base64`. Default: `file`.
+</ParamField>
+
+<ParamField body="offset" type="integer">
+  Byte offset to start reading from. Default: `0`.
+</ParamField>
+
+<ParamField body="length" type="integer">
+  Number of bytes to display. Default: `256`.
+</ParamField>
+
+<ParamField body="width" type="integer">
+  Bytes per row. Default: `16`.
+</ParamField>
+
+**Response**
+
+<ResponseField name="hex_view" type="string">Formatted hex + ASCII dump string.</ResponseField>
+<ResponseField name="offset" type="integer">Byte position where the view starts.</ResponseField>
+<ResponseField name="bytes_shown" type="integer">Bytes actually displayed.</ResponseField>
+<ResponseField name="total_bytes" type="integer">Total size of the source.</ResponseField>
+
+**Examples**
+
+<CodeGroup>
+```json View first 64 bytes of a binary
+{
+  "input": "./firmware.bin",
+  "mode": "file",
+  "offset": 0,
+  "length": 64,
+  "width": 16
+}
+```
+
+```json Inspect base64 data
+{
+  "input": "SGVsbG8gV29ybGQ=",
+  "mode": "base64",
+  "width": 8
+}
+```
+</CodeGroup>
+
+</Accordion>
+
+</AccordionGroup>
